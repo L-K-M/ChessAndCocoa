@@ -14,6 +14,8 @@ import ch.lkmc.chessandcocoa.chess.Square
  */
 object Facts {
 
+    val center = listOf("d4", "e4", "d5", "e5").map(Square::parse)
+
     /** Pieces of [by] that attack [target], minus pieces pinned to their king off the target's line. */
     fun effectiveAttackers(position: Position, target: Square, by: Side): List<Square> {
         val pinned = position.pinnedPieces(by)

@@ -61,6 +61,8 @@ import ch.lkmc.chessandcocoa.coach.decide.Difficulty
 import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.evidence.SquareRole
 import ch.lkmc.chessandcocoa.coach.teach.BoardSide
+import ch.lkmc.chessandcocoa.coach.teach.HintExample
+import ch.lkmc.chessandcocoa.coach.teach.HintLevel
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.session.EvidenceFrame
 import ch.lkmc.chessandcocoa.session.EvidenceLine
@@ -89,7 +91,17 @@ data class GameNavigation(
  * "Show me why" for one teaching event: the claim's own continuation,
  * replayed on the main board in place of the live game, which it never touches.
  */
-private class Evidence(val event: TeachingEvent, val frames: List<EvidenceFrame>, val line: EvidenceLine = EvidenceLine.MAIN)
+private sealed interface Replay {
+    val frames: List<EvidenceFrame>
+}
+
+private class Evidence(
+    val event: TeachingEvent,
+    override val frames: List<EvidenceFrame>,
+    val line: EvidenceLine = EvidenceLine.MAIN,
+) : Replay
+
+private class Preview(val examples: List<HintExample>, val index: Int, override val frames: List<EvidenceFrame>) : Replay
 
 /**
  * The game: board first, one calm coaching panel, voluntary hints, explicit
@@ -121,7 +133,7 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
     // the live board through rememberUpdatedState instead of capturing a stale snapshot.
     var selected by remember { mutableStateOf<Square?>(null) }
     var promotion by remember { mutableStateOf<List<Move>>(emptyList()) }
-    var evidence by remember { mutableStateOf<Evidence?>(null) }
+    var evidence by remember { mutableStateOf<Replay?>(null) }
     var step by remember { mutableIntStateOf(0) }
     var resignAsked by remember { mutableStateOf(false) }
     var feedbackHidden by remember(state.events.firstOrNull()?.id) { mutableStateOf(false) }
@@ -159,6 +171,16 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
         evidence = Evidence(event, session.evidence(event))
     }
 
+    val preview: (Int) -> Unit = { index ->
+        val examples = state.hint?.examples.orEmpty()
+        val frames = session.preview(index)
+        if (index in examples.indices && frames.isNotEmpty()) {
+            selected = null
+            step = 0
+            evidence = Preview(examples, index, frames)
+        }
+    }
+
     // Only the player's turn carries defenders. The selection clears a frame after the phase
     // changes, and until then a board waiting for a hint must not read as "not protected".
     val inspected = selected?.takeIf { state.phase == Phase.HUMAN_TURN }
@@ -167,18 +189,22 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
     val liveMarks: List<MarkedSquare> = buildList {
         if (!feedbackHidden) state.events.filter { it.ply == record.ply }.forEach { addAll(it.marks) }
         state.hint?.let { addAll(it.marks) }
-        inspected?.let { square -> liveBoard.defenders[square].orEmpty().forEach { add(MarkedSquare(it, SquareRole.DEFENDER)) } }
+        inspected?.let { square ->
+            liveBoard.defenders[square].orEmpty().forEach { add(MarkedSquare(it, SquareRole.DEFENDER)) }
+            liveBoard.attackers[square].orEmpty().forEach { add(MarkedSquare(it, SquareRole.ATTACKER)) }
+        }
     }
     val protection = inspected?.let { square ->
         liveBoard.pieces[square]?.let { piece ->
-            Protection(square, piece, liveBoard.defenders[square].orEmpty().mapNotNull { defender -> liveBoard.pieces[defender]?.let { defender to it } })
+            fun participants(squares: List<Square>?) = squares.orEmpty().map { it to liveBoard.pieces.getValue(it) }
+            Protection(square, piece, participants(liveBoard.defenders[square]), participants(liveBoard.attackers[square]))
         }
     }
 
-    val shown = evidence
+    val shown = evidence?.takeUnless { it is Preview && state.hint == null }
     val frame = shown?.frames?.getOrNull(step.coerceIn(0, (shown.frames.size - 1).coerceAtLeast(0)))
     val liveAnimation = rememberAdvance(record.gameId, record.ply + if (state.pendingMove != null) 1 else 0)
-    val stepAnimation = rememberAdvance(shown?.let { it.event.id to it.line }, step)
+    val stepAnimation = rememberAdvance(shown, step)
 
     val boardView: @Composable (Modifier) -> Unit = { modifier ->
         val coordinates = if (state.preferences.showCoordinates) Coordinates.SHOWN else Coordinates.HIDDEN
@@ -217,7 +243,9 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
     }
 
     val panel: @Composable (HistoryPlacement) -> Unit = { history ->
-        if (shown != null) {
+        if (shown is Preview) {
+            PreviewPanel(shown.examples, shown.index, step, preview)
+        } else if (shown is Evidence) {
             EvidencePanel(shown.event, shown.frames, step, shown.line, onStep = { step = it }, onLine = { line ->
                 step = 0
                 evidence = Evidence(shown.event, session.evidence(shown.event, line), line)
@@ -246,7 +274,9 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
             evidenceStep = step,
             evidenceSteps = shown?.frames?.size ?: 0,
             callbacks = ActionCallbacks(
-                onHint = session::hint,
+                onHint = {
+                    if (state.hint?.examples.isNullOrEmpty()) session.hint() else preview(0)
+                },
                 onTakeBack = session::takeBack,
                 onReview = navigation.onReview,
                 onNewGame = navigation.onNewGame,
@@ -462,7 +492,12 @@ private fun ActionBar(mode: ActionMode, state: SessionState, evidenceStep: Int, 
     ) {
         when (mode) {
             ActionMode.PLAY -> {
-                val hintLabel = if (record.hintLevelAt(record.ply) == null) R.string.action_hint else R.string.action_more_hint
+                val hintLabel = when {
+                    !state.hint?.examples.isNullOrEmpty() -> R.string.action_explore
+                    record.hintLevelAt(record.ply) == null -> R.string.action_hint
+                    record.hintLevelAt(record.ply) == HintLevel.THREAT -> R.string.action_idea
+                    else -> R.string.action_moves
+                }
                 ToolbarAction(R.drawable.ic_lightbulb, stringResource(hintLabel), callbacks.onHint, ActionStyle.ACCENT, enabled = state.phase == Phase.HUMAN_TURN)
                 ToolbarAction(R.drawable.ic_undo, stringResource(R.string.action_take_back), callbacks.onTakeBack, enabled = canTakeBack)
             }

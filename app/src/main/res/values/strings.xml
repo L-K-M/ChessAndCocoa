@@ -58,7 +58,8 @@
     <string name="result_resignation">Resigned</string>
     <string name="turn_white">White to move</string>
     <string name="turn_black">Black to move</string>
-    <string name="coach_empty">When a move matters, I explain it here.</string>
+    <string name="inspect_piece">Tap a piece to see its attackers and defenders.</string>
+    <string name="attacked_by">Attacked by</string>
     <string name="intent_title">My idea</string>
     <string name="piece_on_square">%1$s on %2$s</string>
     <plurals name="protection_count">
@@ -71,7 +72,14 @@
     <string name="feedback_hide">Hide</string>
     <string name="feedback_show">Show</string>
     <string name="action_hint">Hint</string>
-    <string name="action_more_hint">Another hint</string>
+    <string name="action_idea">Find an idea</string>
+    <string name="action_moves">Suggest moves</string>
+    <string name="action_explore">Explore moves</string>
+    <string name="hint_compare">Compare · %1$s</string>
+    <string name="hint_line">One possible line · %1$s</string>
+    <string name="hint_try">Try this · %1$s</string>
+    <string name="hint_you">You · %1$s</string>
+    <string name="hint_reply">My reply · %1$s</string>
     <string name="action_take_back">Take back</string>
     <string name="action_review">Review</string>
     <string name="action_review_game">Review game</string>
@@ -85,7 +93,7 @@
     <string name="moves_empty">No moves yet</string>
     <string name="moves_spoken">Moves: %1$s</string>
     <string name="promotion_title">Promote the pawn to</string>
-    <string name="hint_assisted_note">Moves made after a hint are marked as assisted in the review.</string>
+    <string name="hint_assisted_note">This move counts as assisted.</string>
     <string name="error_engine_title">Chess engine unavailable</string>
     <string name="error_save_title">Game not saved</string>
     <string name="error_engine">The chess engine is not available, so I can\'t play or check moves right now.</string>
@@ -140,7 +148,7 @@
     <string name="commentary_quiet">Quiet</string>
     <string name="commentary_quiet_desc">Only serious moments.</string>
     <string name="commentary_normal">Normal</string>
-    <string name="commentary_normal_desc">Serious moments and how your moves affect my plans.</string>
+    <string name="commentary_normal_desc">What changed, what to consider next and how your moves affect my plans.</string>
     <string name="commentary_detailed">Detailed</string>
     <string name="commentary_detailed_desc">Also notes on good moves and my plan changes.</string>
     <string name="settings_disclosure">My intentions</string>

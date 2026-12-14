@@ -9,6 +9,7 @@ import ch.lkmc.chessandcocoa.coach.game.Coach
 import ch.lkmc.chessandcocoa.coach.game.GameRecord
 import ch.lkmc.chessandcocoa.coach.plan.PlanFamily
 import ch.lkmc.chessandcocoa.coach.teach.CommentaryLevel
+import ch.lkmc.chessandcocoa.coach.teach.DisclosureSetting
 import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.HintLevel
 import kotlinx.coroutines.runBlocking
@@ -36,7 +37,9 @@ class OpenFileGameTest {
         assertNull(computer.event, "the opponent's plan stays hidden before the player's choice")
 
         val (_, hint) = coach.hint(recorded, HintLevel.THREAT, 0)
-        assertTrue("open files" in hint.text)
+        assertTrue("open files" in hint.text && hint.includesPlan)
+        val (_, privateHint) = coach.hint(recorded, HintLevel.THREAT, 0, DisclosureSetting.REVIEW_ONLY)
+        assertTrue("Rc8#" in privateHint.text && "open files" !in privateHint.text && !privateHint.includesPlan, privateHint.text)
 
         val human = coach.playHumanMove(recorded, recorded.game.current.parseSan("b6"), preferences, 0)
         assertEquals(decision, human.record.decisions.single())

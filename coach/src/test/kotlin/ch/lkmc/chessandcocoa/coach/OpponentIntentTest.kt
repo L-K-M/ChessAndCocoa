@@ -116,7 +116,7 @@ class OpponentIntentTest {
         val recorded = assertNotNull(opening(Coach(TestEngine.searcher())).lastDecision)
         for (basis in listOf(SelectionBasis.FALLBACK, SelectionBasis.DIFFICULTY_CONCESSION)) {
             val decision = recorded.copy(plan = null, planAssessment = null, planRole = PlanRole.NONE, selectionBasis = basis, considered = emptyList())
-            assertEquals("None of my plan ideas fit this position, so this move is not part of a longer plan.", Renderer.intent(decision))
+            assertEquals("I didn’t choose a longer plan here. Rc1 puts the rook on the open c-file.", Renderer.intent(decision))
         }
     }
 
@@ -143,7 +143,7 @@ class OpponentIntentTest {
         val stale = recorded.copy(plan = null, planAssessment = null, planRole = PlanRole.NONE, selectionBasis = SelectionBasis.FALLBACK,
             considered = listOf(turnedDown.copy(target = Square.parse("a5"), outcome = ConsiderationOutcome.TOO_COSTLY)))
         val (_, intent) = coach.revealOpponentIntent(record.copy(decisions = record.decisions.dropLast(1) + stale), 1)
-        assertEquals("None of my plan ideas fit this position, so this move is not part of a longer plan.", assertNotNull(intent).text)
+        assertEquals("I didn’t choose a longer plan here. Rc1 puts the rook on the open c-file.", assertNotNull(intent).text)
     }
 
     @Test

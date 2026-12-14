@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +52,9 @@ import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.evidence.SquareRole
+import ch.lkmc.chessandcocoa.coach.teach.CommentaryLevel
 import ch.lkmc.chessandcocoa.coach.teach.Hint
+import ch.lkmc.chessandcocoa.coach.teach.HintExample
 import ch.lkmc.chessandcocoa.coach.teach.OpponentIntent
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.session.EvidenceFrame
@@ -142,8 +145,13 @@ fun EvidenceBanner(modifier: Modifier = Modifier) {
     }
 }
 
-/** The selected piece and the pieces of its own side that defend it, as the session computed them. */
-data class Protection(val square: Square, val piece: Piece, val defenders: List<Pair<Square, Piece>>)
+/** The selected piece and both sides of the pressure on its square. */
+data class Protection(
+    val square: Square,
+    val piece: Piece,
+    val defenders: List<Pair<Square, Piece>>,
+    val attackers: List<Pair<Square, Piece>>,
+)
 
 /**
  * The coaching panel: how a selected piece is protected, the teaching points
@@ -160,22 +168,27 @@ fun CoachPanel(
     onShowWhy: (TeachingEvent) -> Unit,
     history: HistoryPlacement,
 ) {
+    val scroll = key(state.record?.gameId, state.record?.revision, state.hint?.level, protection?.square) { rememberScrollState() }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter, vertical = Space.s),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = Space.gutter, vertical = Space.s),
         verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         protection?.let { ProtectionNote(it) }
+        state.hint?.let { HintNote(it) }
+        if (marks.isNotEmpty()) MarkLegend(marks.map { it.role }.toSet())
         state.opponentIntent?.let { IntentNote(it) }
-
-        if (state.events.isEmpty() && state.hint == null && state.opponentIntent == null && protection == null) {
-            Text(stringResource(R.string.coach_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
         if (state.events.isNotEmpty()) {
             Notes(state.events, feedbackHidden, onToggleFeedback, onShowWhy)
         }
-        state.hint?.let { HintNote(it) }
-        if (marks.isNotEmpty()) MarkLegend(marks.map { it.role }.toSet())
+        val reading = state.reading
+        if (reading != null && state.preferences.commentary != CommentaryLevel.QUIET && !feedbackHidden && state.hint == null && protection == null) {
+            Column(Modifier.widthIn(max = Space.readingWidth), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                Text(reading.question, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                reading.changes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                Text(reading.material, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
+                if (reading.changes.isEmpty()) Text(stringResource(R.string.inspect_piece), style = MaterialTheme.typography.bodySmall)
+            }
+        }
 
         if (history == HistoryPlacement.IN_PANEL) MoveHistory(state.moves, HistoryLayout.FLOW)
     }
@@ -193,16 +206,25 @@ private fun ProtectionNote(protection: Protection) {
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.semantics { heading() },
             )
-            // One announcement per tap: the count, then each defender.
+            // Announce the attackers and defenders together on each tap.
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Text(summary, style = MaterialTheme.typography.bodyLarge)
-                protection.defenders.forEach { (square, piece) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MarkGlyph(SquareRole.DEFENDER)
-                        Text(stringResource(R.string.piece_on_square, pieceName(piece), square.name), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = Space.s))
-                    }
+                if (protection.attackers.isNotEmpty()) {
+                    Text(stringResource(R.string.attacked_by), style = MaterialTheme.typography.bodyLarge)
+                    Participants(protection.attackers, SquareRole.ATTACKER)
                 }
+                Text(summary, style = MaterialTheme.typography.bodyLarge)
+                Participants(protection.defenders, SquareRole.DEFENDER)
             }
+        }
+    }
+}
+
+@Composable
+private fun Participants(pieces: List<Pair<Square, Piece>>, role: SquareRole) {
+    pieces.forEach { (square, piece) ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MarkGlyph(role)
+            Text(stringResource(R.string.piece_on_square, pieceName(piece), square.name), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = Space.s))
         }
     }
 }
@@ -282,6 +304,9 @@ private fun HintNote(hint: Hint) {
             Icon(painterResource(R.drawable.ic_lightbulb), contentDescription = null, modifier = Modifier.padding(top = Space.xxs))
             Column(Modifier.padding(start = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text(hint.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                hint.examples.drop(1).forEach { example ->
+                    Text(stringResource(R.string.hint_compare, example.annotations.first()), style = MaterialTheme.typography.bodyMedium)
+                }
                 Text(stringResource(R.string.hint_assisted_note), style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -363,6 +388,33 @@ fun EvidencePanel(event: TeachingEvent, frames: List<EvidenceFrame>, step: Int, 
         event.expanded.forEach { line ->
             Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(max = Space.readingWidth))
         }
+    }
+}
+
+/** Switch examples at their common root. The toolbar walks the illustrated line. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PreviewPanel(examples: List<HintExample>, index: Int, step: Int, onSelect: (Int) -> Unit) {
+    val example = examples[index]
+    val scroll = key(index, step) { rememberScrollState() }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = Space.gutter, vertical = Space.s),
+        verticalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        if (examples.size > 1) {
+            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+                examples.forEachIndexed { i, option ->
+                    StepChip(option.line.sans.first(), i == index) { onSelect(i) }
+                }
+            }
+        }
+        Text(stringResource(R.string.hint_line, example.line.sans.joinToString("  ")), style = MaterialTheme.typography.titleSmall)
+        val annotation = if (step == 0) R.string.hint_try else if (step % 2 == 1) R.string.hint_you else R.string.hint_reply
+        Text(
+            stringResource(annotation, example.annotations[maxOf(0, step - 1)]),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
 }
 
