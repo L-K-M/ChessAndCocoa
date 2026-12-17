@@ -9,6 +9,7 @@ import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.evidence.SquareRole
 import ch.lkmc.chessandcocoa.coach.game.Coach
 import ch.lkmc.chessandcocoa.coach.game.GameRecord
+import ch.lkmc.chessandcocoa.coach.render.BoardReading
 import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.DisclosureSetting
 import ch.lkmc.chessandcocoa.coach.teach.GameReview
@@ -47,6 +48,7 @@ data class SessionState(
     val events: List<TeachingEvent> = emptyList(),
     /** The move list as numbered rows in SAN, e.g. "1. e4 e5", "2. Nf3". */
     val moves: List<MoveRow> = emptyList(),
+    val reading: BoardReading? = null,
     val hint: Hint? = null,
     val opponentIntent: OpponentIntent? = null,
     val preferences: ExperiencePreferences = ExperiencePreferences(),
@@ -140,7 +142,7 @@ class GameSession(
         if (current.phase != Phase.HUMAN_TURN) return
         if (current.board?.legalMoves?.get(move.from)?.contains(move) != true) return
 
-        _state.update { it.copy(phase = Phase.ASSESSING, pendingMove = move, hint = null, opponentIntent = null, board = pendingBoard(record, move)) }
+        _state.update { it.copy(phase = Phase.ASSESSING, pendingMove = move, reading = null, hint = null, opponentIntent = null, board = pendingBoard(record, move)) }
         work = scope.launch {
             val result = runCatching { coach.playHumanMove(record, move, current.preferences, clock()) }
                 .getOrElse { failure -> return@launch fail(failure) }
@@ -162,7 +164,7 @@ class GameSession(
         // The board waits while the hint loads, so a move cannot race the "assisted" mark.
         _state.update { it.copy(phase = Phase.HINTING, board = BoardSnapshot.of(record.game, record.humanSide, playable = false)) }
         work = scope.launch {
-            val (next, hint) = runCatching { coach.hint(record, level, clock()) }
+            val (next, hint) = runCatching { coach.hint(record, level, clock(), current.preferences.disclosure) }
                 .getOrElse { failure -> return@launch fail(failure) }
             if (!stillCurrent(record)) return@launch
             commit(next, current.events, hint)
@@ -184,6 +186,15 @@ class GameSession(
         val record = _state.value.record ?: return
         cancelWork()
         commit(coach.resign(record, clock()), events = emptyList(), hint = null)
+    }
+
+    /** Read-only, like evidence. Only the current hint can supply a preview. */
+    fun preview(index: Int): List<EvidenceFrame> {
+        val state = _state.value
+        val record = state.record ?: return emptyList()
+        val line = state.hint?.examples?.getOrNull(index)?.line ?: return emptyList()
+        if (state.phase != Phase.HUMAN_TURN || line.fromPly != record.ply || line.startFen != record.game.current.fen()) return emptyList()
+        return line.frames(record.humanSide, lastMove = null)
     }
 
     fun review(): GameReview? = _state.value.record?.let(coach::review)
@@ -282,7 +293,10 @@ class GameSession(
                 pendingMove = null,
                 events = events,
                 moves = moveRows(record),
-                hint = hint,
+                reading = coach.readBoard(record),
+                hint = hint?.takeUnless { note ->
+                    note.includesPlan && it.preferences.disclosure == DisclosureSetting.REVIEW_ONLY
+                },
                 opponentIntent = intent,
                 resumable = if (record.outcome == null) summary(record) else null,
             )

@@ -27,6 +27,28 @@ import ch.lkmc.chessandcocoa.coach.plan.Subgoal
  */
 object ClaimVerifier {
 
+    /** Derive move effects only by replaying a legal move from its own position. */
+    internal fun effect(before: Position, move: Move): MoveEffect? =
+        if (before.isLegal(move)) MoveEffect(before, move) else null
+
+    /** Never show a search variation beyond an automatic draw or a bad move. */
+    internal fun example(game: Game, pv: List<String>): Continuation? {
+        var cursor = game
+        val moves = mutableListOf<Move>()
+        val sans = mutableListOf<String>()
+        for (uci in pv.take(EXAMPLE_PLIES)) {
+            if (cursor.outcome() != null) break
+            val move = cursor.current.legalMoves().firstOrNull { it.uci == uci } ?: return null
+            moves += move
+            sans += cursor.current.san(move)
+            cursor = cursor.play(move)
+        }
+        if (moves.isEmpty()) return null
+        return Continuation(game.ply, game.current.fen(), moves, sans)
+    }
+
+    private const val EXAMPLE_PLIES = 3
+
     /** Intent wording must describe the decision that actually produced this position. */
     fun verifyIntent(decision: DecisionRecord, game: Game): Boolean {
         val before = game.positions.getOrNull(decision.ply) ?: return false

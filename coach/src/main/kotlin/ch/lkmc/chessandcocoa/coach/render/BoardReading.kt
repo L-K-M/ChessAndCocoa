@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ch.lkmc.chessandcocoa.coach.render
+
+import ch.lkmc.chessandcocoa.chess.Game
+import ch.lkmc.chessandcocoa.chess.PieceType
+import ch.lkmc.chessandcocoa.chess.Position
+import ch.lkmc.chessandcocoa.chess.Side
+import ch.lkmc.chessandcocoa.chess.Square
+import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
+import ch.lkmc.chessandcocoa.coach.evidence.MoveEffect
+import ch.lkmc.chessandcocoa.coach.facts.Facts
+import ch.lkmc.chessandcocoa.coach.plan.PassedPawnTemplate
+
+/** A short annotation, with SAN as the subject. No claim about why anybody chose the move. */
+internal fun Renderer.effect(effect: MoveEffect): String = with(effect) {
+    fun unit(square: Square) = "${name(after.pieceAt(square)?.type)} on $square"
+    if (after.isCheckmate()) return "gives checkmate"
+    if (after.isStalemate()) return "leaves no legal move and draws by stalemate"
+    val action = when {
+        before.isCastling(move) -> "castles and brings the rook to ${if (move.to.file == 6) "f" else "d"}${move.to.rank + 1}"
+        move.promotion != null -> "promotes the pawn to a ${name(piece)}"
+        captured != null -> "takes the ${name(captured)} on ${before.capturedSquare(move)}" +
+            if (before.isEnPassant(move)) " en passant" else ""
+        before.isCheck() -> if (piece == PieceType.KING) "moves the king out of check" else "blocks the check on ${move.to}"
+        else -> null
+    }
+    if (checkers.isNotEmpty()) {
+        val check = if (checkers.size > 1) "gives double check" else "gives check with the ${unit(checkers.first())}"
+        return listOfNotNull(action, check).joinToString(" and ")
+    }
+    if (action != null) return action
+
+    newPin?.let { (target, from) -> return "pins the ${unit(target)} to the king with the ${unit(from)}" }
+    attacks.firstOrNull()?.let { (from, target) ->
+        if (from != move.to) return "opens an attack by the ${unit(from)} on the ${unit(target)}"
+        val second = attacks.drop(1).firstOrNull { it.first == from }?.second
+        return "attacks the ${unit(target)}" + (second?.let { " and the ${unit(it)}" } ?: "")
+    }
+    guards?.let { return "defends the attacked ${unit(it)}" }
+    freedBishop?.let { return "opens a diagonal for the bishop on $it" + (center.firstOrNull()?.let { sq -> " and covers $sq" } ?: "") }
+    val home = if (side == Side.WHITE) 0 else 7
+    val develops = piece in listOf(PieceType.KNIGHT, PieceType.BISHOP) && move.from.rank == home && move.to.rank != home
+    val control = center.takeIf { it.isNotEmpty() }?.joinToString(" and ")
+    if (develops) return "brings the ${name(piece)} off the back rank" + (control?.let { " and covers $it" } ?: "")
+    if (control != null) return "adds control of $control in the center"
+    if (piece == PieceType.ROOK && after.pieces().none { (sq, p) -> sq.file == move.to.file && p.type == PieceType.PAWN }) {
+        return "puts the rook on the open ${move.to.name.first()}-file"
+    }
+    val targets = after.attackedSquares(move.to).filter { after.pieceAt(it) == null && move.to in Facts.effectiveAttackers(after, it, side) }
+    val gained = targets.firstOrNull { it !in before.attackedSquares(move.from) && it != move.from }
+    if (gained != null) return "brings $gained under the ${name(piece)}’s control"
+    return "moves the ${name(piece)} from ${move.from} to ${move.to}"
+}
+
+/** Current facts and a question to investigate, independent of engine scores and hidden plans. */
+data class BoardReading(val question: String, val material: String, val changes: List<String>)
+
+internal fun Renderer.readBoard(game: Game): BoardReading {
+    val pos = game.current
+    val latest = maxOf(0, game.ply - 2) until game.ply
+    val changes = latest.mapNotNull { ply ->
+        val move = game.moves[ply]
+        val before = game.positions[ply]
+        val change = ClaimVerifier.effect(before, move) ?: return@mapNotNull null
+        val label = moveLabel(before.fullmoveNumber, before.sideToMove == Side.WHITE, before.san(move))
+        val who = if (before.sideToMove == pos.sideToMove) "You" else "Me"
+        "$who · $label ${effect(change)}."
+    }
+    return BoardReading(question(game), material(pos), changes)
+}
+
+private fun Renderer.material(pos: Position): String {
+    val side = pos.sideToMove
+    fun extra(owner: Side): String = PieceType.entries.mapNotNull { type ->
+        val count = pos.squaresOf(owner, type).size - pos.squaresOf(owner.opposite, type).size
+        when {
+            count <= 0 -> null
+            count == 1 -> "a ${name(type)}"
+            else -> "$count ${name(type)}s"
+        }
+    }.joinToString(" and ")
+    val yours = extra(side)
+    val mine = extra(side.opposite)
+    return when {
+        yours.isEmpty() && mine.isEmpty() -> "Material is even."
+        yours.isEmpty() -> "I’m up $mine."
+        mine.isEmpty() -> "You’re up $yours."
+        else -> "You have $yours for my $mine."
+    }
+}
+
+internal fun Renderer.question(game: Game): String {
+    val pos = game.current
+    val us = pos.sideToMove
+    if (pos.isCheck()) {
+        val checkers = pos.attackers(pos.kingSquare(us), us.opposite)
+        val source = checkers.joinToString(" and ") { "${name(pos.pieceAt(it)?.type)} on $it" }
+        val replies = pos.legalMoves()
+        val options = replies.map { move ->
+            when {
+                pos.capturedSquare(move) in checkers -> "take the attacker"
+                move.from == pos.kingSquare(us) -> "move your king"
+                else -> "block the check"
+            }
+        }.distinct()
+        return "My $source ${if (checkers.size == 1) "gives" else "give"} check. " +
+            if (options.size == 1) "You must ${options.first()}." else "Should you ${options.joinToString(" or ")}?"
+    }
+
+    // Ask about the vulnerable king first, leaving the exact move for the hint.
+    if (Facts.mateInOneMoves(pos).isNotEmpty()) {
+        return "Look at my king on ${pos.kingSquare(us.opposite)}. Which check would cut off every escape?"
+    }
+    Facts.threatenedMates(pos, us.opposite).firstOrNull()?.let { mate ->
+        val source = name(pos.pieceAt(mate.from)?.type)
+        return "Can my $source on ${mate.from} trap your king on ${pos.kingSquare(us)}?"
+    }
+
+    val pressure = pos.pieces().entries.filter { it.value.type != PieceType.KING }.mapNotNull { (target, piece) ->
+        val attacker = Facts.effectiveAttackers(pos, target, piece.side.opposite)
+            .filter { pos.pieceAt(it)?.type != PieceType.KING }
+            .minByOrNull { Facts.pieceValue(pos.pieceAt(it)) } ?: return@mapNotNull null
+        val loose = Facts.defenders(pos, target).isEmpty()
+        val cheaper = Facts.pieceValue(pos.pieceAt(attacker)) < piece.type.value
+        if (!loose && !cheaper) return@mapNotNull null
+        target to attacker
+    }.maxByOrNull { Facts.pieceValue(pos.pieceAt(it.first)) }
+    pressure?.let { (target, attacker) ->
+        val victim = pos.pieceAt(target)!!
+        val source = name(pos.pieceAt(attacker)?.type)
+        return if (victim.side == us) "My $source on $attacker attacks your ${name(victim.type)} on $target. What happens if you ignore it?"
+        else "Your $source on $attacker attacks my ${name(victim.type)} on $target. What could I play after a capture?"
+    }
+
+    for (owner in listOf(us.opposite, us)) {
+        val pawn = PassedPawnTemplate.bind(game, owner).firstOrNull()?.square ?: continue
+        val goal = Square.of(pawn.file, if (owner == Side.WHITE) 7 else 0)
+        return if (owner == us) "Your passed pawn on $pawn is heading for $goal. Which piece could help it advance?"
+        else "My passed pawn on $pawn is heading for $goal. Can you stop it or make a stronger threat?"
+    }
+    if (pos == Position.initial()) return "Which pawn move would occupy d4 or e4 and free a bishop?"
+    val home = if (us == Side.WHITE) 0 else 7
+    val development = pos.legalMoves().filter {
+        it.from.rank == home && it.to.rank != home && pos.pieceAt(it.from)?.type in listOf(PieceType.KNIGHT, PieceType.BISHOP)
+    }
+    for (target in Facts.center) {
+        val piece = pos.pieceAt(target) ?: continue
+        if (piece.side == us) continue
+        if (development.any { it.to in Facts.effectiveAttackers(pos.play(it), target, us) }) {
+            return "My ${name(piece.type)} occupies $target. Can you develop a knight or bishop and attack it in one move?"
+        }
+    }
+    development.firstOrNull()?.let { minor ->
+        return "Your ${name(pos.pieceAt(minor.from)?.type)} is on ${minor.from}. Where could it join the fight for the center?"
+    }
+    if (pos.legalMoves().any(pos::isCastling)) return "You can castle. Which lines would open toward your king if it stayed on ${pos.kingSquare(us)}?"
+    val contested = Facts.center.firstOrNull { pos.isAttacked(it, us) && pos.isAttacked(it, us.opposite) }
+    if (contested != null) return "Both sides cover $contested. Who could recapture there after an exchange?"
+    return "Compare the kings on ${pos.kingSquare(us)} and ${pos.kingSquare(us.opposite)}. After your move, what checks could I give?"
+}
+
+/** Goal before the move is revealed. Name a piece and a task, leaving the destination to find. */
+internal fun Renderer.idea(change: MoveEffect): String = with(change) {
+    val pieceName = name(before.pieceAt(move.from)?.type)
+    val lead = "Look at your $pieceName on ${move.from}."
+    val goal = when {
+        after.isCheckmate() -> "Can it deliver checkmate?"
+        before.isCheck() -> "How can it get you out of check?"
+        Facts.threatenedMates(before, side.opposite).isNotEmpty() && Facts.mateInOneMoves(after).isEmpty() ->
+            "How could it prevent mate on the next move?"
+        move.promotion != null -> "Which promotion would work best?"
+        before.isCastling(move) -> "Can you shelter it and bring a rook into play together?"
+        captured != null -> "What could I do if you took my ${name(captured)}?"
+        after.isCheck() -> "Can you give check and force a reply?"
+        newPin != null -> "Can you pin a piece to my king?"
+        attacks.isNotEmpty() -> "Can you put pressure on my ${name(after.pieceAt(attacks.first().second)?.type)} on ${attacks.first().second}?"
+        guards != null -> "Can you add a defender to $guards?"
+        freedBishop != null -> "Can you open a diagonal for your bishop on $freedBishop?"
+        center.isNotEmpty() -> "How could it control ${center.first()}?"
+        else -> "Compare its destinations. Which would let me give check or win material?"
+    }
+    "$lead $goal"
+}

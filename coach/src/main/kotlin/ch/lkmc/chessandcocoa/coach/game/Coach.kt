@@ -16,7 +16,10 @@ import ch.lkmc.chessandcocoa.coach.evidence.Claim
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimBuilder
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
 import ch.lkmc.chessandcocoa.coach.plan.PlanStatus
+import ch.lkmc.chessandcocoa.coach.render.BoardReading
 import ch.lkmc.chessandcocoa.coach.render.Renderer
+import ch.lkmc.chessandcocoa.coach.render.readBoard
+import ch.lkmc.chessandcocoa.coach.teach.DisclosureSetting
 import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.GameReview
 import ch.lkmc.chessandcocoa.coach.teach.Hint
@@ -66,6 +69,9 @@ class Coach(searcher: Searcher, private val budgets: AnalystBudgets = AnalystBud
         createdAtMillis = nowMillis,
         updatedAtMillis = nowMillis,
     )
+
+    fun readBoard(record: GameRecord): BoardReading? =
+        if (record.isHumanTurn) Renderer.readBoard(record.game) else null
 
     /** Warms the analyst on the human's decision while they think (Section 14.2). Safe to cancel. */
     suspend fun prepareHumanTurn(record: GameRecord) {
@@ -170,10 +176,15 @@ class Coach(searcher: Searcher, private val budgets: AnalystBudgets = AnalystBud
     }
 
     /** A progressive hint for the human's current decision; the move becomes assisted. */
-    suspend fun hint(record: GameRecord, level: HintLevel, nowMillis: Long): Pair<GameRecord, Hint> {
+    suspend fun hint(
+        record: GameRecord,
+        level: HintLevel,
+        nowMillis: Long,
+        disclosure: DisclosureSetting = DisclosureSetting.AFTER_CHOICE,
+    ): Pair<GameRecord, Hint> {
         require(record.isHumanTurn) { "Hints are for the human's turn" }
         val analysis = assessor.analyzeDecision(record.game)
-        val plan = record.openEpisode?.takeIf { it.status == PlanStatus.ACTIVE }
+        val plan = record.openEpisode?.takeIf { it.status == PlanStatus.ACTIVE && disclosure != DisclosureSetting.REVIEW_ONLY }
         val hint = Hints.hint(record.game, level, plan, analysis)
         val next = record.copy(hints = record.hints + HintUse(record.ply, level), updatedAtMillis = nowMillis)
         return next to hint

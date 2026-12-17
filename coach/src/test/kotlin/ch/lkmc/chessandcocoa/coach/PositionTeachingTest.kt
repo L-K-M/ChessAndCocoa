@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ch.lkmc.chessandcocoa.coach
+
+import ch.lkmc.chessandcocoa.chess.Game
+import ch.lkmc.chessandcocoa.chess.Move
+import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
+import ch.lkmc.chessandcocoa.coach.render.Renderer
+import ch.lkmc.chessandcocoa.coach.render.effect
+import ch.lkmc.chessandcocoa.coach.render.readBoard
+import ch.lkmc.chessandcocoa.coach.teach.HintLevel
+import ch.lkmc.chessandcocoa.coach.teach.Hints
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PositionTeachingTest {
+    @Test
+    fun checkNeedsAnAnswerEvenWithoutAPlan() = runBlocking {
+        val game = gameOf("e4", "d5", "Bb5+")
+        val search = TestEngine.searcher().search(game, 5000)
+        val hint = Hints.hint(game, HintLevel.THREAT, null, search)
+        assertTrue("bishop" in hint.text && "b5" in hint.text && "check" in hint.text, hint.text)
+    }
+
+    @Test
+    fun aMateWarningNamesTheMoveAndSupport() = runBlocking {
+        val game = gameOf("e4", "e5", "Bc4", "Nc6", "Qh5")
+        val search = TestEngine.searcher().search(game, 5000)
+        val hint = Hints.hint(game, HintLevel.THREAT, null, search)
+        assertTrue("Qxf7#" in hint.text && "c4" in hint.text, hint.text)
+    }
+
+    @Test
+    fun developmentPressureAndDefenseReferToTheirOwnPly() {
+        val opening = gameOf("e4", "e5")
+        val reading = Renderer.readBoard(opening)
+        assertTrue("e5" in reading.question && "attack" in reading.question, reading.question)
+        assertTrue("bishop on f1" in reading.changes.first())
+        assertTrue("bishop on f8" in reading.changes.last())
+        val line = gameOf("e4", "e5", "Nf3", "Nc6")
+        assertEquals(
+            listOf("You · 2. Nf3 attacks the pawn on e5.", "Me · 2... Nc6 defends the attacked pawn on e5."),
+            Renderer.readBoard(line).changes,
+        )
+        val black = Renderer.readBoard(line.undo())
+        assertTrue(black.question.contains("your pawn on e5"), black.question)
+        assertTrue(black.changes.last().startsWith("Me · 2. Nf3"))
+    }
+
+    @Test
+    fun theLiveQuestionDoesNotGiveAwayTheMatingMove() {
+        val reading = Renderer.readBoard(gameOf("e4", "e5", "Bc4", "Nc6", "Qh5"))
+        assertTrue("h5" in reading.question && "e8" in reading.question && "Qxf7" !in reading.question)
+    }
+
+    @Test
+    fun aPassedPawnHasADirectionAndMaterialHasAPerspective() {
+        val fen = "6k1/8/8/8/3p4/8/8/6K1"
+        val white = Renderer.readBoard(Game.new("$fen w - - 0 1"))
+        assertTrue("My passed pawn on d4" in white.question && "d1" in white.question)
+        assertEquals("I’m up a pawn.", white.material)
+        val black = Renderer.readBoard(Game.new("$fen b - - 0 1"))
+        assertTrue("Your passed pawn on d4" in black.question && "d1" in black.question)
+        assertEquals("You’re up a pawn.", black.material)
+    }
+
+    @Test
+    fun moveEffectsRespectPinsAndSpecialMoves() {
+        fun note(game: Game, uci: String) =
+            Renderer.effect(requireNotNull(ClaimVerifier.effect(game.current, Move.parseUci(uci))))
+        assertTrue("pins the knight on c6" in note(gameOf("e4", "d6", "Nf3", "Nc6"), "f1b5"))
+        assertTrue("pawn on d5 en passant" in note(gameOf("e4", "a6", "e5", "d5"), "e5d6"))
+        assertTrue("rook to f1" in note(gameOf("e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6"), "e1g1"))
+        assertTrue("promotes the pawn to a knight" in note(Game.new("7k/3P4/8/8/8/8/8/6K1 w - - 0 1"), "d7d8n"))
+    }
+
+    @Test
+    fun examplesAreLegalShortAndStopAtAutomaticDraws() {
+        assertNull(ClaimVerifier.example(Game.new(), listOf("e2e4", "e7e4")))
+        val repetition = gameOf("Nf3", "Nf6", "Ng1", "Ng8", "Nf3", "Nf6", "Ng1")
+        val example = ClaimVerifier.example(repetition, listOf("f6g8", "e2e4"))
+        assertEquals(listOf("Ng8"), example?.sans)
+    }
+
+    @Test
+    fun incompleteOrStaleAnalysisCannotSuggestMoves() = runBlocking {
+        val game = gameOf("e4", "e5")
+        val search = TestEngine.searcher().search(game, 5000)
+        val stopped = search.copy(result = search.result.copy(complete = false))
+        assertNull(Hints.hint(game, HintLevel.MOVE, null, stopped).suggestion)
+        assertNull(Hints.hint(game.undo(), HintLevel.MOVE, null, search).suggestion)
+    }
+}

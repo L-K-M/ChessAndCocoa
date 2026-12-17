@@ -40,7 +40,7 @@ class MoveAssessorTest {
 
         val claims = ClaimVerifier.verified(ClaimBuilder.forHumanMove(parent, assessment, null, null, emptyList()), parent.play(move))
         val exposed = claims.filterIsInstance<Claim.ExposesPiece>().single()
-        assertEquals("Your knight on d5 was already in danger, and this move does not save it. I can capture it next: cxd5.", Renderer.render(exposed))
+        assertEquals("Your knight on d5 was already in danger, and this move didn’t save it. That gave me the capture cxd5.", Renderer.render(exposed))
     }
 
     @Test

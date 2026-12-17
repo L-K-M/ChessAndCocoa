@@ -16,12 +16,17 @@ The computer opponent pursues explicit, testable plans: attacking a square only 
 ## What it does
 
 - **Untimed games** against three opponents: Gentle, Steady and Keen. No clock, no streaks, no nagging.
-- **One calm point per move**, with "Show me why" to replay the evidence on a separate board.
+- **Read the position.** The coach asks a question about the board, explains what the last two moves changed and compares material. Tap a piece to see its attackers and defenders. Choose Quiet to keep only serious feedback.
+- **Show me why** replays the evidence on the board without changing the game.
 - **Honest intentions**: the opponent reveals its plan only after your move touched it, and never claims a trap it did not record beforehand.
-- **Hints on request**, in three steps (the threat, the idea, a move). Moves after a hint are marked as assisted.
+- **Hints on request** progress from a threat to an idea to a suggested move. Explore moves lets you play through sample replies and compare a second candidate when available. The review counts moves played with a hint as assisted.
 - **Takebacks, save and resume**, with the opponent's recorded plans restored exactly.
 - **A short review** of the game's plan episodes, key moments, and any easier moves the opponent chose on purpose.
 - **Fully offline**. Stockfish 19 runs inside the app.
+
+| [Reading the opening](docs/screenshots/position.png) | [Comparing moves](docs/screenshots/candidate-moves.png) | [Exploring a reply](docs/screenshots/candidate-reply.png) |
+|---|---|---|
+| ![A goal after e4 e5](docs/screenshots/position.png) | ![What Nf3 and Nc3 accomplish](docs/screenshots/candidate-moves.png) | ![One possible reply to Nc3](docs/screenshots/candidate-reply.png) |
 
 ## Building
 

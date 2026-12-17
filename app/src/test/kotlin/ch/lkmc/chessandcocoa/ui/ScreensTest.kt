@@ -51,6 +51,8 @@ import ch.lkmc.chessandcocoa.coach.teach.BoardSide
 import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.DisclosureSetting
 import ch.lkmc.chessandcocoa.coach.teach.GameReview
+import ch.lkmc.chessandcocoa.coach.teach.HintLevel
+import ch.lkmc.chessandcocoa.coach.teach.CommentaryLevel
 import ch.lkmc.chessandcocoa.data.GameStore
 import ch.lkmc.chessandcocoa.data.PreferencesStore
 import ch.lkmc.chessandcocoa.engine.ProcessUciTransport
@@ -558,6 +560,69 @@ class ScreensTest {
     }
 
     @Test
+    fun quietMovesHaveAnExplanationAndHintsCanBeExploredWithoutPlaying() {
+        val session = engineSession()
+        session.newGame(SideChoice.WHITE, Difficulty.STEADY)
+        show { GameScreen(session, navigation()) }
+        compose.waitUntil(TIMEOUT) { session.state.value.phase == Phase.HUMAN_TURN }
+        val opening = assertNotNull(session.state.value.reading)
+        compose.onNodeWithText(opening.question).assertIsDisplayed()
+        compose.onNodeWithContentDescription("e2, white pawn").performClick()
+        compose.onNodeWithContentDescription("e4, empty").performClick()
+        compose.waitUntil(TIMEOUT) { session.state.value.record?.ply == 2 && session.state.value.phase == Phase.HUMAN_TURN }
+        val state = session.state.value
+        val reading = assertNotNull(state.reading)
+        assertEquals(2, reading.changes.size)
+        assertTrue("bishop on f1" in reading.changes.first())
+        reading.changes.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        assertTrue(!state.record!!.assistedAt(2))
+        compose.onRoot().captureRoboImage(shot("position"))
+        compose.runOnIdle { session.updatePreferences(state.preferences.copy(commentary = CommentaryLevel.QUIET)) }
+        compose.onNodeWithText(reading.question).assertDoesNotExist()
+        compose.runOnIdle { session.updatePreferences(state.preferences) }
+
+        for ((label, level) in listOf("Hint" to HintLevel.THREAT, "Find an idea" to HintLevel.IDEA, "Suggest moves" to HintLevel.MOVE)) {
+            compose.onNodeWithText(label).performClick()
+            compose.waitUntil(TIMEOUT) { session.state.value.hint?.level == level }
+            compose.onNodeWithText(session.state.value.hint!!.text).assertIsDisplayed()
+        }
+        val hinted = session.state.value
+        assertTrue(hinted.record!!.assistedAt(2))
+        val examples = hinted.hint!!.examples
+        assertEquals(2, examples.size)
+        compose.onRoot().captureRoboImage(shot("candidate-moves"))
+        compose.onNodeWithText("Explore moves").performClick()
+        compose.onNodeWithText("Next step").performClick()
+        compose.onNodeWithText(examples.last().line.sans.first()).performClick()
+        compose.onNodeWithText(examples.last().line.sans.first()).assertIsSelected()
+        compose.onNodeWithContentDescription("e4, white pawn").assert(hasClickAction().not())
+        compose.onNodeWithText("Next step").performClick()
+        compose.onNodeWithText("Next step").performClick()
+        compose.onNodeWithText(examples.last().annotations[1], substring = true).assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("candidate-reply"))
+        compose.onNodeWithText("Back to game").performClick()
+        assertEquals(hinted.record, session.state.value.record)
+        compose.onNodeWithContentDescription("e4, white pawn").assert(hasClickAction())
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xxhdpi")
+    fun aCompactBoardKeepsTheCurrentQuestionReachableAtLargeType() {
+        val session = engineSession()
+        session.newGame(SideChoice.BLACK, Difficulty.STEADY, startFen = SCHOLAR_FEN)
+        show(Appearance.EVENING, fontScale = LARGEST_FONT) { GameScreen(session, navigation()) }
+        compose.waitUntil(TIMEOUT) { session.state.value.phase == Phase.HUMAN_TURN }
+        val reading = assertNotNull(session.state.value.reading)
+        compose.onNodeWithText(reading.question).assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("position-compact"))
+        compose.onNodeWithText(reading.material).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Hint").performClick()
+        compose.waitUntil(TIMEOUT) { session.state.value.hint != null }
+        compose.onNodeWithText(session.state.value.hint!!.text).assertIsDisplayed()
+        compose.onNodeWithText("Find an idea").assertIsDisplayed()
+    }
+
+    @Test
     fun tappingAnyPieceShowsHowItIsProtected() {
         val session = engineSession()
         session.newGame(SideChoice.BLACK, Difficulty.STEADY, startFen = SCHOLAR_FEN)
@@ -575,6 +640,8 @@ class ScreensTest {
         compose.onNodeWithText("Protected by 1 piece:").assertIsDisplayed()
         compose.onNodeWithText("black knight on c6").assertIsDisplayed()
         compose.onNodeWithContentDescription("c6, black knight").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "defender"))
+        compose.onNodeWithText("white queen on h5").assertIsDisplayed()
+        compose.onNodeWithContentDescription("h5, white queen").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "attacker"))
         compose.onRoot().captureRoboImage(shot("piece-protection"))
 
         // Tapping it again clears the selection, and with it the note.

@@ -31,6 +31,7 @@ data class BoardSnapshot(
      * player may not move.
      */
     val defenders: Map<Square, List<Square>>,
+    val attackers: Map<Square, List<Square>>,
 ) {
     companion object {
         fun of(position: Position, orientation: Side, lastMove: Move?, playable: Boolean): BoardSnapshot = BoardSnapshot(
@@ -41,6 +42,10 @@ data class BoardSnapshot(
             checkSquare = if (position.isCheck()) position.kingSquare(position.sideToMove) else null,
             legalMoves = if (playable) position.legalMoves().groupBy { it.from } else emptyMap(),
             defenders = if (playable) defenders(position) else emptyMap(),
+            attackers = if (playable) position.pieces().mapValues { (square, piece) ->
+                if (piece.type == PieceType.KING) position.attackers(square, piece.side.opposite)
+                else Facts.effectiveAttackers(position, square, piece.side.opposite)
+            } else emptyMap(),
         )
 
         /** The coach's own definition (a pinned piece only defends along its pin), so the board agrees with the explanations. */

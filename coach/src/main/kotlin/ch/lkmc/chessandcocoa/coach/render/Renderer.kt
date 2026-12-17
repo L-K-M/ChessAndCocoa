@@ -12,6 +12,7 @@ import ch.lkmc.chessandcocoa.coach.decide.SelectionBasis
 import ch.lkmc.chessandcocoa.coach.assess.ImpactKind
 import ch.lkmc.chessandcocoa.coach.assess.QualityCategory
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
+import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
 import ch.lkmc.chessandcocoa.coach.plan.PlanFamily
 import ch.lkmc.chessandcocoa.coach.plan.PlanInstance
 import ch.lkmc.chessandcocoa.coach.plan.Subgoal
@@ -56,7 +57,11 @@ object Renderer {
             SelectionBasis.TACTICAL_OPPORTUNITY -> "I chose a tactical opportunity rather than a longer plan."
             // Deliberate concessions are disclosed only in review, not disguised as plans: they share these words.
             else -> if (turnedDown != null) "This move is not part of a longer plan."
-                else "None of my plan ideas fit this position, so this move is not part of a longer plan."
+                else {
+                    val change = ClaimVerifier.effect(Position.fromFen(decision.fen), decision.move)
+                    val annotation = change?.let { " ${decision.san} ${effect(it)}." }.orEmpty()
+                    "I didn’t choose a longer plan here.$annotation"
+                }
         }
         // ClaimVerifier.turnedDownPlan gives no plan for forced moves or check, so every plan it gives is named here and counts as seen.
         return turnedDown?.let { "${setAside(it, decision)} $reason" } ?: reason
@@ -136,11 +141,11 @@ object Renderer {
 
     private fun exposes(claim: Claim.ExposesPiece): String {
         val piece = "${name(claim.piece)} on ${claim.square}"
-        val capture = if (claim.undefended) "I can capture it next: ${claim.captureSan}." else "I can win it with ${claim.captureSan}."
+        val capture = if (claim.undefended) "That gave me the capture ${claim.captureSan}." else "I could win material with ${claim.captureSan}."
         val consequence = when {
-            claim.alreadyExposed -> "Your $piece was already in danger, and this move does not save it. $capture"
-            claim.undefended -> "That move leaves your $piece undefended. $capture"
-            else -> "That move leaves your $piece without enough defenders. $capture"
+            claim.alreadyExposed -> "Your $piece was already in danger, and this move didn’t save it. $capture"
+            claim.undefended -> "That move left your $piece undefended. $capture"
+            else -> "That move left your $piece without enough defenders. $capture"
         }
         val defense = claim.defense?.sans ?: return consequence
         return "$consequence ${defense[0]} would let you recapture: if I play ${defense[1]}, you could play ${defense[2]}."
@@ -152,13 +157,19 @@ object Renderer {
         } else {
             ""
         }
+        val comparison = claim.continuation?.takeIf { claim.category != QualityCategory.BEST }?.let { line ->
+            val move = line.moves.singleOrNull() ?: return@let null
+            val before = Position.fromFen(line.startFen)
+            val change = ClaimVerifier.effect(before, move) ?: return@let null
+            if (before.san(move) == claim.bestSan) " It ${effect(change)}." else null
+        }.orEmpty()
         return when (claim.category) {
             QualityCategory.BEST -> if (claim.playedWasBest) "That is the move I would have chosen too." else "That is as strong as any move here."
             QualityCategory.GOOD -> "A sound move. ${claim.bestSan} was a little more precise$detail."
             QualityCategory.INACCURACY -> "${claim.bestSan} was stronger$detail."
             QualityCategory.MISTAKE -> "That costs you something. ${claim.bestSan} was clearly stronger$detail."
             QualityCategory.BLUNDER -> "That is a serious mistake. ${claim.bestSan} was much stronger$detail."
-        }
+        } + comparison
     }
 
     private fun revealed(claim: Claim.PlanRevealed): String {
