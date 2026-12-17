@@ -6,7 +6,6 @@ import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.coach.analysis.GameSearch
 import ch.lkmc.chessandcocoa.coach.analysis.ScoreMath
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
-import ch.lkmc.chessandcocoa.coach.evidence.Continuation
 import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.evidence.SquareRole
 import ch.lkmc.chessandcocoa.coach.facts.Facts
@@ -15,7 +14,6 @@ import ch.lkmc.chessandcocoa.coach.plan.PlanTemplate
 import ch.lkmc.chessandcocoa.coach.plan.PlanFamily
 import ch.lkmc.chessandcocoa.coach.plan.Planner
 import ch.lkmc.chessandcocoa.coach.render.Renderer
-import ch.lkmc.chessandcocoa.coach.render.effect
 import ch.lkmc.chessandcocoa.coach.render.idea
 import ch.lkmc.chessandcocoa.coach.render.question
 import ch.lkmc.chessandcocoa.engine.ScoreBound
@@ -31,14 +29,8 @@ data class Hint(
     val text: String,
     val marks: List<MarkedSquare>,
     val suggestion: Move? = null,
-    val examples: List<HintExample> = emptyList(),
+    val examples: List<MoveExample> = emptyList(),
     val includesPlan: Boolean = false,
-)
-
-@Serializable
-data class HintExample(
-    val line: Continuation,
-    val annotations: List<String>,
 )
 
 /**
@@ -132,19 +124,7 @@ object Hints {
             line.pv.firstOrNull() == line.move && (line == best ||
                 line.bound == ScoreBound.EXACT && ScoreMath.withinWindow(line.score, best.score, COMPARISON_WINDOW_CP))
         }.distinctBy { it.move }.take(2)
-        val examples = choices.mapNotNull { candidate ->
-            val line = ClaimVerifier.example(game, candidate.pv) ?: return@mapNotNull null
-            var position = game.current
-            val notes = line.moves.mapIndexed { index, move ->
-                val effect = ClaimVerifier.effect(position, move) ?: return@mapNotNull null
-                position = effect.after
-                val defense = if (index == 0 && Facts.threatenedMates(effect.before, effect.side.opposite).isNotEmpty() &&
-                    Facts.mateInOneMoves(effect.after).isEmpty() && !effect.after.isCheckmate()
-                ) " That stops the immediate mate." else ""
-                "${line.sans[index]} ${Renderer.effect(effect)}.$defense"
-            }
-            HintExample(line, notes)
-        }
+        val examples = choices.mapNotNull { candidate -> example(game, candidate.pv) }
         val example = examples.firstOrNull()?.takeIf { it.line.moves.first().uci == best.move } ?: return unavailable()
         val move = example.line.moves.first()
         val origin = MarkedSquare(move.from, SquareRole.MOVED)

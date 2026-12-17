@@ -180,4 +180,6 @@ data class MoveAssessment(
     val assisted: Boolean,
     val searches: Int,
     val nodes: Long,
+    /** Short root variation in UCI. Older saves recorded just the choice. */
+    val coachLine: List<String> = listOf(quality.bestMove.uci),
 )

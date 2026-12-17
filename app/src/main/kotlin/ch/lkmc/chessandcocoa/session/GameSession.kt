@@ -4,17 +4,20 @@ package ch.lkmc.chessandcocoa.session
 import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
+import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.decide.Difficulty
 import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.evidence.SquareRole
 import ch.lkmc.chessandcocoa.coach.game.Coach
 import ch.lkmc.chessandcocoa.coach.game.GameRecord
 import ch.lkmc.chessandcocoa.coach.render.BoardReading
+import ch.lkmc.chessandcocoa.coach.teach.CommentaryLevel
 import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.DisclosureSetting
 import ch.lkmc.chessandcocoa.coach.teach.GameReview
 import ch.lkmc.chessandcocoa.coach.teach.Hint
 import ch.lkmc.chessandcocoa.coach.teach.HintLevel
+import ch.lkmc.chessandcocoa.coach.teach.MoveComparison
 import ch.lkmc.chessandcocoa.coach.teach.OpponentIntent
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.data.GameStore
@@ -50,6 +53,7 @@ data class SessionState(
     /** The move list as numbered rows in SAN, e.g. "1. e4 e5", "2. Nf3". */
     val moves: List<MoveRow> = emptyList(),
     val reading: BoardReading? = null,
+    private val lastChoice: MoveComparison? = null,
     val hint: Hint? = null,
     val opponentIntent: OpponentIntent? = null,
     val preferences: ExperiencePreferences = ExperiencePreferences(),
@@ -58,6 +62,16 @@ data class SessionState(
     val error: SessionError? = null,
 ) {
     val canContinue: Boolean get() = resumable != null
+    val comparison: MoveComparison? get() = lastChoice?.takeIf {
+        preferences.commentary != CommentaryLevel.QUIET && hint == null && phase != Phase.HINTING
+    }
+
+    /** Use the snapshot that supplied the annotations even if the opponent has since replied. */
+    fun compare(index: Int): List<EvidenceFrame> {
+        val orientation = record?.humanSide ?: return emptyList()
+        val line = comparison?.lines?.getOrNull(index)?.line ?: return emptyList()
+        return line.frames(orientation, lastMove = null)
+    }
 }
 
 /** One numbered line of the move list; a side that has not moved on that line is null. */
@@ -148,7 +162,7 @@ class GameSession(
         if (current.phase != Phase.HUMAN_TURN) return
         if (current.board?.legalMoves?.get(move.from)?.contains(move) != true) return
 
-        _state.update { it.copy(phase = Phase.ASSESSING, pendingMove = move, reading = null, hint = null, opponentIntent = null, board = pendingBoard(record, move)) }
+        _state.update { it.copy(phase = Phase.ASSESSING, pendingMove = move, lastChoice = null, reading = null, hint = null, opponentIntent = null, board = pendingBoard(record, move)) }
         work = scope.launch {
             val result = runCatching { coach.playHumanMove(record, move, current.preferences, clock()) }
                 .getOrElse { failure -> return@launch fail(failure) }
@@ -192,6 +206,13 @@ class GameSession(
         val record = _state.value.record ?: return
         cancelWork()
         commit(coach.resign(record, clock()), events = emptyList(), hint = null)
+    }
+
+    fun captureReplies(square: Square): Map<Square, String> {
+        val current = _state.value
+        val record = current.record ?: return emptyMap()
+        if (current.phase != Phase.HUMAN_TURN || current.preferences.commentary == CommentaryLevel.QUIET) return emptyMap()
+        return coach.captureReplies(record, square)
     }
 
     /** Read-only, like evidence. Only the current hint can supply a preview. */
@@ -300,6 +321,7 @@ class GameSession(
                 events = events,
                 moves = moveRows(record),
                 reading = coach.readBoard(record),
+                lastChoice = coach.compareLastMove(record),
                 hint = hint?.takeUnless { note ->
                     note.includesPlan && it.preferences.disclosure == DisclosureSetting.REVIEW_ONLY
                 },

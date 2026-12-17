@@ -61,12 +61,13 @@ import ch.lkmc.chessandcocoa.coach.decide.Difficulty
 import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.evidence.SquareRole
 import ch.lkmc.chessandcocoa.coach.teach.BoardSide
-import ch.lkmc.chessandcocoa.coach.teach.HintExample
+import ch.lkmc.chessandcocoa.coach.teach.MoveExample
 import ch.lkmc.chessandcocoa.coach.teach.HintLevel
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.session.EvidenceFrame
 import ch.lkmc.chessandcocoa.session.EvidenceLine
 import ch.lkmc.chessandcocoa.session.GameSession
+import ch.lkmc.chessandcocoa.session.MoveRow
 import ch.lkmc.chessandcocoa.session.Phase
 import ch.lkmc.chessandcocoa.session.SessionState
 import ch.lkmc.chessandcocoa.ui.board.BoardFrame
@@ -101,7 +102,14 @@ private class Evidence(
     val line: EvidenceLine = EvidenceLine.MAIN,
 ) : Replay
 
-private class Preview(val examples: List<HintExample>, val index: Int, override val frames: List<EvidenceFrame>) : Replay
+internal enum class ExampleSource { HINT, LAST_MOVE }
+
+private class Preview(
+    val source: ExampleSource,
+    val examples: List<MoveExample>,
+    val index: Int,
+    override val frames: List<EvidenceFrame>,
+) : Replay
 
 /**
  * The game: board first, one calm coaching panel, voluntary hints, explicit
@@ -136,7 +144,7 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
     var evidence by remember { mutableStateOf<Replay?>(null) }
     var step by remember { mutableIntStateOf(0) }
     var resignAsked by remember { mutableStateOf(false) }
-    var feedbackHidden by remember(state.events.firstOrNull()?.id) { mutableStateOf(false) }
+    var feedbackHidden by remember(record.gameId, record.branchId, record.assessments.lastOrNull()?.ply, state.events.firstOrNull()?.id) { mutableStateOf(false) }
     val currentBoard by rememberUpdatedState(liveBoard)
     val livePhase by rememberUpdatedState(state.phase)
 
@@ -171,13 +179,19 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
         evidence = Evidence(event, session.evidence(event))
     }
 
-    val preview: (Int) -> Unit = { index ->
-        val examples = state.hint?.examples.orEmpty()
-        val frames = session.preview(index)
+    fun preview(source: ExampleSource, index: Int) {
+        val examples = when (source) {
+            ExampleSource.HINT -> state.hint?.examples.orEmpty()
+            ExampleSource.LAST_MOVE -> state.comparison?.lines.orEmpty()
+        }
+        val frames = when (source) {
+            ExampleSource.HINT -> session.preview(index)
+            ExampleSource.LAST_MOVE -> state.compare(index)
+        }
         if (index in examples.indices && frames.isNotEmpty()) {
             selected = null
             step = 0
-            evidence = Preview(examples, index, frames)
+            evidence = Preview(source, examples, index, frames)
         }
     }
 
@@ -185,10 +199,16 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
     // changes, and until then a board waiting for a hint must not read as "not protected".
     val inspected = selected?.takeIf { state.phase == Phase.HUMAN_TURN }
 
+    val comparison = state.comparison?.takeIf { !feedbackHidden && inspected == null }
+    val replies = remember(record.gameId, record.revision, inspected, state.preferences.commentary) {
+        inspected?.let(session::captureReplies).orEmpty()
+    }
+
     // Only events about the position on the board mark it; older ones replay in "Show me why".
     val liveMarks: List<MarkedSquare> = buildList {
-        if (!feedbackHidden) state.events.filter { it.ply == record.ply }.forEach { addAll(it.marks) }
-        state.hint?.let { addAll(it.marks) }
+        if (!feedbackHidden && state.pendingMove == null && inspected == null) state.events.filter { it.ply == record.ply }.forEach { addAll(it.marks) }
+        if (inspected == null) state.hint?.let { addAll(it.marks) }
+        replies.keys.forEach { add(MarkedSquare(it, SquareRole.THREAT)) }
         inspected?.let { square ->
             liveBoard.defenders[square].orEmpty().forEach { add(MarkedSquare(it, SquareRole.DEFENDER)) }
             liveBoard.attackers[square].orEmpty().forEach { add(MarkedSquare(it, SquareRole.ATTACKER)) }
@@ -197,11 +217,11 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
     val protection = inspected?.let { square ->
         liveBoard.pieces[square]?.let { piece ->
             fun participants(squares: List<Square>?) = squares.orEmpty().map { it to liveBoard.pieces.getValue(it) }
-            Protection(square, piece, participants(liveBoard.defenders[square]), participants(liveBoard.attackers[square]))
+            Protection(square, piece, participants(liveBoard.defenders[square]), participants(liveBoard.attackers[square]), replies.values.toList())
         }
     }
 
-    val shown = evidence?.takeUnless { it is Preview && state.hint == null }
+    val shown = evidence?.takeUnless { it is Preview && it.source == ExampleSource.HINT && state.hint == null }
     val frame = shown?.frames?.getOrNull(step.coerceIn(0, (shown.frames.size - 1).coerceAtLeast(0)))
     val liveAnimation = rememberAdvance(record.gameId, record.ply + if (state.pendingMove != null) 1 else 0)
     val stepAnimation = rememberAdvance(shown, step)
@@ -228,6 +248,8 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
                 modifier = modifier,
                 selected = selected,
                 marks = liveMarks,
+                previousChoice = comparison?.choice,
+                arrows = state.hint?.suggestion?.takeIf { inspected == null }?.let(::listOf).orEmpty(),
                 coordinates = coordinates,
                 style = style,
                 animation = liveAnimation,
@@ -244,7 +266,7 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
 
     val panel: @Composable (HistoryPlacement) -> Unit = { history ->
         if (shown is Preview) {
-            PreviewPanel(shown.examples, shown.index, step, preview)
+            PreviewPanel(shown.source, shown.examples, shown.index, step) { preview(shown.source, it) }
         } else if (shown is Evidence) {
             EvidencePanel(shown.event, shown.frames, step, shown.line, onStep = { step = it }, onLine = { line ->
                 step = 0
@@ -255,6 +277,8 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
                 state = state,
                 marks = liveMarks,
                 protection = protection,
+                comparison = comparison,
+                onCompare = { preview(ExampleSource.LAST_MOVE, comparison?.lines?.lastIndex ?: 0) },
                 feedbackHidden = feedbackHidden,
                 onToggleFeedback = { feedbackHidden = !feedbackHidden },
                 onShowWhy = showWhy,
@@ -275,7 +299,7 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
             evidenceSteps = shown?.frames?.size ?: 0,
             callbacks = ActionCallbacks(
                 onHint = {
-                    if (state.hint?.examples.isNullOrEmpty()) session.hint() else preview(0)
+                    if (state.hint?.examples.isNullOrEmpty()) session.hint() else preview(ExampleSource.HINT, 0)
                 },
                 onTakeBack = session::takeBack,
                 onReview = navigation.onReview,
@@ -310,7 +334,7 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
             if (maxWidth > maxHeight || nearSquare) {
                 SideBySideGame(title, subtitle, navigation.onBack, menu, state.preferences.boardSide, boardView, status, panel, actions)
             } else {
-                PortraitGame(title, subtitle, navigation.onBack, menu, boardView, status, panel, actions, state)
+                PortraitGame(title, subtitle, navigation.onBack, menu, boardView, status, panel, actions, state.moves.takeIf { shown == null })
             }
         }
     }
@@ -352,7 +376,7 @@ private fun PortraitGame(
     status: @Composable () -> Unit,
     panel: @Composable (HistoryPlacement) -> Unit,
     actions: @Composable () -> Unit,
-    state: SessionState,
+    moves: List<MoveRow>?,
 ) {
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
         ScreenTopBar(title = title, subtitle = subtitle, onBack = onBack, actions = { menu() })
@@ -364,7 +388,7 @@ private fun PortraitGame(
                 maxBoard = boardSide,
                 status = status,
                 board = { board(Modifier.fillMaxSize().then(BoardTraversal)) },
-                history = if (placement == HistoryPlacement.STRIP) ({ MoveHistory(state.moves, HistoryLayout.STRIP) }) else null,
+                history = if (placement == HistoryPlacement.STRIP && moves != null) ({ MoveHistory(moves, HistoryLayout.STRIP) }) else null,
                 panel = { panel(placement) },
                 actions = actions,
             )

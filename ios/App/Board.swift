@@ -73,6 +73,7 @@ private struct Tile: View {
     let canMove: Bool
     let check: Bool
     let roles: [String]
+    let previousChoice: String?
     let tap: ((String) -> Void)?
     let size: CGFloat
 
@@ -92,7 +93,10 @@ private struct Tile: View {
     }
 
     private var spoken: String {
-        var labels = roles.map { $0.lowercased() }
+        var labels = roles.map { canMove && $0 == "THREAT" ? String(localized: "Can be taken after moving") : $0.lowercased() }
+        if let move = previousChoice {
+            labels.append(String(localized: "Coach’s last choice, from \(move.prefix(2)) to \(move.dropFirst(2).prefix(2))"))
+        }
         if canMove { labels.append(piece == nil ? String(localized: "you can move here") : String(localized: "you can capture here")) }
         if check { labels.append(String(localized: "in check")) }
         if last { labels.append(String(localized: "last move")) }
@@ -137,6 +141,7 @@ struct ChessBoard: View {
     var selected: String?
     var marks: Marks = [:]
     var arrow: String?
+    var previousChoice: String?
     var replay = false
     var line = ""
     var ply = 0
@@ -186,9 +191,20 @@ struct ChessBoard: View {
                             let square = names[i]
                             Tile(square: square, piece: pieces[square], selected: square == selected,
                                  last: isLast(square, last), canMove: destinations.contains(square),
-                                 check: board.check == square, roles: marks[square] ?? [], tap: tap, size: cell)
+                                 check: board.check == square, roles: marks[square] ?? [],
+                                 previousChoice: isLast(square, previousChoice ?? "") ? previousChoice : nil,
+                                 tap: tap, size: cell)
                                 .offset(dx: point(i, cell))
                         }
+                    }
+                    if let move = previousChoice,
+                       let from = names.firstIndex(of: String(move.prefix(2))),
+                       let to = names.firstIndex(of: String(move.dropFirst(2).prefix(2))) {
+                        let start = point(from, cell)
+                        let end = point(to, cell)
+                        ChoiceArrow(start: CGPoint(x: start.x + cell / 2, y: start.y + cell / 2),
+                                    end: CGPoint(x: end.x + cell / 2, y: end.y + cell / 2), cell: cell)
+                            .frame(width: cell * 8, height: cell * 8)
                     }
                     if let arrow, let from = names.firstIndex(of: String(arrow.prefix(2))),
                        let to = names.firstIndex(of: String(arrow.dropFirst(2).prefix(2))) {
@@ -275,4 +291,40 @@ struct ChessBoard: View {
 
 private extension View {
     func offset(dx point: CGPoint) -> some View { offset(x: point.x, y: point.y) }
+}
+
+/// The previous choice has a hollow tail and dashed shaft, unlike a hint or replay.
+struct ChoiceArrow: View {
+    var start = CGPoint(x: 5, y: 12)
+    var end = CGPoint(x: 36, y: 12)
+    var cell: CGFloat = 30
+
+    var body: some View {
+        Canvas { context, _ in
+            let angle = atan2(end.y - start.y, end.x - start.x)
+            func point(_ origin: CGPoint, _ along: CGFloat, _ across: CGFloat = 0) -> CGPoint {
+                CGPoint(x: origin.x + cell * (along * cos(angle) - across * sin(angle)),
+                        y: origin.y + cell * (along * sin(angle) + across * cos(angle)))
+            }
+            var shaft = Path()
+            shaft.move(to: point(start, 0.13))
+            shaft.addLine(to: point(end, -0.37))
+            let ring = Path(ellipseIn: CGRect(x: start.x - cell * 0.12, y: start.y - cell * 0.12,
+                                               width: cell * 0.24, height: cell * 0.24))
+            var head = Path()
+            head.move(to: point(end, -0.07))
+            head.addLine(to: point(end, -0.37, 0.19))
+            head.addLine(to: point(end, -0.37, -0.19))
+            head.closeSubpath()
+            for outline in [true, false] {
+                let ink = GraphicsContext.Shading.color(outline ? halo : guide)
+                let extra = outline ? cell * 0.065 : 0
+                context.stroke(shaft, with: ink, style: StrokeStyle(lineWidth: cell * 0.09 + extra,
+                               lineCap: .round, dash: [cell * 0.16, cell * 0.19]))
+                context.stroke(ring, with: ink, lineWidth: cell * 0.07 + extra)
+                if outline { context.stroke(head, with: ink, lineWidth: extra) }
+                context.fill(head, with: ink)
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
 }

@@ -87,6 +87,9 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
             assisted = assisted,
             searches = searcher.searchCount - searchesBefore,
             nodes = searcher.nodeCount - nodesBefore,
+            coachLine = root.result.best?.takeIf {
+                root.result.complete && it.move == root.result.bestMove && it.move == quality.bestMove.uci
+            }?.pv?.take(COMPARISON_PLIES).orEmpty(),
         )
     }
 
@@ -259,6 +262,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
 
     internal companion object {
         // Uncalibrated starting bands (concept Section 10.1).
+        private const val COMPARISON_PLIES = 3
         const val BEST_CP = 15
         const val GOOD_CP = 50
         const val INACCURACY_CP = 120

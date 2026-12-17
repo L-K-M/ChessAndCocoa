@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -96,6 +97,7 @@ fun ChessBoard(
     selected: Square? = null,
     marks: List<MarkedSquare> = emptyList(),
     arrows: List<Move> = emptyList(),
+    previousChoice: Move? = null,
     coordinates: Coordinates = Coordinates.SHOWN,
     style: BoardStyle = BoardStyle.COCOA,
     frame: BoardFrame = BoardFrame.GAME,
@@ -167,10 +169,15 @@ fun ChessBoard(
                 }
             }
             arrows.forEach { drawArrow(it, board.orientation, cell, colors.marks) }
+            previousChoice?.let {
+                val center = Offset(cell / 2, cell / 2)
+                drawChoiceArrow(squareOrigin(it.from, board.orientation, cell) + center,
+                    squareOrigin(it.to, board.orientation, cell) + center, cell, colors.marks)
+            }
         }
 
         if (detail == BoardDetail.FULL) {
-            SquareLayer(board, selected, targets, roles, onSquareTap)
+            SquareLayer(board, selected, targets, roles, previousChoice, onSquareTap)
         }
     }
 }
@@ -200,6 +207,7 @@ private fun SquareLayer(
     selected: Square?,
     targets: Set<Square>,
     roles: Map<Square, List<SquareRole>>,
+    previousChoice: Move?,
     onTap: ((Square) -> Unit)?,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(INNER_RADIUS))) {
@@ -211,7 +219,9 @@ private fun SquareLayer(
                         val square = squareAt(row, column, board.orientation)
                         val piece = board.pieces[square]
                         val description = squareDescription(square, piece)
+                        val choice = previousChoice?.takeIf { square == it.from || square == it.to }
                         val state = squareState(
+                            previousChoice = choice,
                             selected = square == selected,
                             target = square in targets,
                             occupied = piece != null,
@@ -290,13 +300,14 @@ fun pieceTypeName(type: PieceType): Int = when (type) {
 }
 
 @Composable
-private fun squareState(selected: Boolean, target: Boolean, occupied: Boolean, check: Boolean, lastMove: Boolean, roles: List<SquareRole>): String {
+private fun squareState(previousChoice: Move?, selected: Boolean, target: Boolean, occupied: Boolean, check: Boolean, lastMove: Boolean, roles: List<SquareRole>): String {
     val parts = buildList {
         if (selected) add(stringResource(R.string.state_selected))
+        previousChoice?.let { add(stringResource(R.string.previous_choice, it.from.name, it.to.name)) }
         if (target) add(stringResource(if (occupied) R.string.state_capture else R.string.state_move_here))
         if (check) add(stringResource(R.string.state_check))
         if (lastMove) add(stringResource(R.string.state_last_move))
-        roles.forEach { add(stringResource(roleLabel(it))) }
+        roles.forEach { add(stringResource(if (target && it == SquareRole.THREAT) R.string.capture_possible else roleLabel(it))) }
     }
     return parts.joinToString(", ")
 }
@@ -490,6 +501,38 @@ private fun DrawScope.drawTriangle(color: Color, topLeft: Offset, side: Float, g
 private fun DrawScope.drawCross(color: Color, center: Offset, half: Float, stroke: Float) {
     drawLine(color, center + Offset(-half, -half), center + Offset(half, half), stroke, StrokeCap.Round)
     drawLine(color, center + Offset(-half, half), center + Offset(half, -half), stroke, StrokeCap.Round)
+}
+
+/** The hollow tail and dashed shaft distinguish the previous turn from a playable hint. */
+@Composable
+fun ChoiceGlyph() {
+    val marks = CocoaTheme.colors.marks
+    Canvas(Modifier.size(width = 38.dp, height = 24.dp)) {
+        drawChoiceArrow(Offset(5.dp.toPx(), center.y), Offset(size.width - 2.dp.toPx(), center.y), size.height * 1.25f, marks)
+    }
+}
+
+private fun DrawScope.drawChoiceArrow(start: Offset, end: Offset, cell: Float, marks: MarkColors) {
+    val direction = (end - start) / (end - start).getDistance()
+    val tip = end - direction * (cell * 0.07f)
+    val base = tip - direction * (cell * 0.3f)
+    val wing = Offset(-direction.y, direction.x) * (cell * 0.19f)
+    val tail = start + direction * (cell * 0.13f)
+    val dash = PathEffect.dashPathEffect(floatArrayOf(cell * 0.16f, cell * 0.19f))
+    val head = Path().apply {
+        moveTo(tip.x, tip.y)
+        lineTo(base.x + wing.x, base.y + wing.y)
+        lineTo(base.x - wing.x, base.y - wing.y)
+        close()
+    }
+    for (outline in listOf(true, false)) {
+        val ink = if (outline) marks.halo else marks.arrow
+        val extra = if (outline) cell * 0.065f else 0f
+        drawLine(ink, tail, base, cell * 0.09f + extra, StrokeCap.Round, dash)
+        drawCircle(ink, cell * 0.12f, start, style = Stroke(cell * 0.07f + extra))
+        if (outline) drawPath(head, ink, style = Stroke(extra))
+        drawPath(head, ink)
+    }
 }
 
 private fun DrawScope.drawArrow(move: Move, orientation: Side, cell: Float, marks: MarkColors) {

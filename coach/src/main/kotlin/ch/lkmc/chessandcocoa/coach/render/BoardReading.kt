@@ -7,6 +7,7 @@ import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
+import ch.lkmc.chessandcocoa.coach.evidence.Continuation
 import ch.lkmc.chessandcocoa.coach.evidence.MoveEffect
 import ch.lkmc.chessandcocoa.coach.facts.Facts
 import ch.lkmc.chessandcocoa.coach.plan.PassedPawnTemplate
@@ -50,6 +51,22 @@ internal fun Renderer.effect(effect: MoveEffect): String = with(effect) {
     val gained = targets.firstOrNull { it !in before.attackedSquares(move.from) && it != move.from }
     if (gained != null) return "brings $gained under the ${name(piece)}’s control"
     return "moves the ${name(piece)} from ${move.from} to ${move.to}"
+}
+
+internal fun Renderer.annotate(change: MoveEffect, san: String): String {
+    val defense = if (Facts.threatenedMates(change.before, change.side.opposite).isNotEmpty() &&
+        Facts.mateInOneMoves(change.after).isEmpty() && !change.after.isCheckmate()
+    ) " That stops the immediate mate." else ""
+    return "$san ${effect(change)}.$defense"
+}
+
+internal fun Renderer.captureReply(line: Continuation): String {
+    val position = Position.fromFen(line.startFen).play(line.moves.first())
+    val capture = line.moves[1]
+    val attacker = name(position.pieceAt(capture.from)?.type)
+    val special = if (position.isEnPassant(capture)) " en passant" else ""
+    val answer = line.sans.getOrNull(2)?.let { " You could take back with $it." }.orEmpty()
+    return "After ${line.sans.first()}, my $attacker on ${capture.from} could take it$special with ${line.sans[1]}.$answer"
 }
 
 /** Current facts and a question to investigate, independent of engine scores and hidden plans. */

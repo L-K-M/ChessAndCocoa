@@ -85,6 +85,18 @@ class PositionTeachingTest {
     }
 
     @Test
+    fun captureMarkersRequireLegalRepliesAndRespectTheDrawClock() {
+        fun replies(fen: String, uci: String) = ClaimVerifier.captureReply(Game.new(fen), Move.parseUci(uci))?.sans
+        // The d5 pawn attacks e4 but moving it would expose its own king to Rd1.
+        assertNull(replies("3k4/8/8/3p4/8/8/4P3/3R2K1 w - - 0 1", "e2e4"))
+        assertEquals(listOf("e4", "dxe4", "fxe4"), replies("6k1/8/8/3p4/8/5P2/4P3/6K1 w - - 0 1", "e2e4"))
+        assertEquals(listOf("e4", "dxe3"), replies("6k1/8/8/8/3p4/8/4P3/6K1 w - - 0 1", "e2e4"))
+        val position = "6k1/8/8/3p4/8/8/4R3/6K1 w - -"
+        assertEquals(listOf("Re4", "dxe4"), replies("$position 98 1", "e2e4"))
+        assertNull(replies("$position 99 1", "e2e4"))
+    }
+
+    @Test
     fun incompleteOrStaleAnalysisCannotSuggestMoves() = runBlocking {
         val game = gameOf("e4", "e5")
         val search = TestEngine.searcher().search(game, 5000)

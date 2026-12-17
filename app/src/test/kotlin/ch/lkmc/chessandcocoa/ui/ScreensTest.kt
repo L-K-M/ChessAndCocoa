@@ -22,6 +22,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -403,6 +404,58 @@ class ScreensTest {
     }
 
     @Test
+    fun compareTheMoveOnTheBoardWithWhatActuallyHappened() {
+        val session = engineSession()
+        session.newGame(SideChoice.WHITE, Difficulty.STEADY, startFen = PAWN_FEN)
+        show { GameScreen(session, navigation()) }
+        compose.onNodeWithContentDescription("a2, white pawn").performClick()
+        compose.onNodeWithContentDescription("a3, empty").performClick()
+        compose.waitUntil(TIMEOUT) { session.state.value.record?.ply == 2 && session.state.value.phase == Phase.HUMAN_TURN }
+        val live = session.state.value.record!!
+        compose.onNodeWithText("Compare").assertIsDisplayed()
+        compose.onNodeWithContentDescription("f2, white pawn").assert(hasStateDescription("Coach’s last choice, from f2 to f3"))
+        compose.onRoot().captureRoboImage(shot("last-choice"))
+        compose.onNodeWithText("Compare").performClick()
+        compose.onNodeWithContentDescription("a2, white pawn").assert(hasClickAction().not())
+        compose.onNodeWithText("Coach · f3").assertIsSelected()
+        compose.onNodeWithText("You · a3 ", substring = true).assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("compare-start"))
+        compose.onNodeWithText("Next step").performClick()
+        compose.onNodeWithContentDescription("f3, white pawn").assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("compare-coach"))
+        compose.onNodeWithText("You · a3").performClick()
+        compose.onNodeWithContentDescription("f2, white pawn").assertIsDisplayed()
+        compose.onNodeWithText("Next step").performClick()
+        compose.onNodeWithContentDescription("a3, white pawn").assertIsDisplayed()
+        compose.onNodeWithText("Next step").performClick()
+        compose.onNodeWithText("Played in your game", substring = true).assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("compare-played"))
+        compose.onNodeWithText("Back to game").performClick()
+        assertEquals(live, session.state.value.record)
+        compose.onNodeWithContentDescription("f2, white pawn").performClick()
+        compose.onNodeWithText("Compare").assertDoesNotExist()
+        compose.onNodeWithContentDescription("f2, white pawn").performClick()
+        compose.onNodeWithText("Compare").assertIsDisplayed()
+        compose.onNodeWithText("Take back").performClick()
+        compose.onNodeWithText("Compare").assertDoesNotExist()
+    }
+
+    @Test
+    fun selectingAPieceShowsAnImmediateCaptureAndARecapture() {
+        val session = engineSession()
+        session.newGame(SideChoice.WHITE, Difficulty.STEADY, startFen = "6k1/8/8/3p4/8/5P2/4P3/6K1 w - - 0 1")
+        show { GameScreen(session, navigation()) }
+        compose.onNodeWithContentDescription("e2, white pawn").performClick()
+        compose.onNodeWithText("After e4", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("dxe4", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("fxe4", substring = true).assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("capture-warning"))
+        compose.onNodeWithContentDescription("e4, empty").performClick()
+        compose.waitUntil(TIMEOUT) { session.state.value.record?.ply == 2 }
+        assertTrue(!session.state.value.record!!.assessments.single().assisted)
+    }
+
+    @Test
     fun tappingAnExplanationShowsTheThreatAndTheRecaptureDefense() {
         val session = engineSession()
         session.newGame(SideChoice.WHITE, Difficulty.STEADY, startFen = PAWN_FEN)
@@ -460,6 +513,11 @@ class ScreensTest {
         compose.waitUntil(TIMEOUT) { session.state.value.record?.ply == 2 && session.state.value.phase == Phase.HUMAN_TURN }
         compose.waitForIdle()
 
+        compose.onNodeWithText("Compare").performScrollTo().performClick()
+        compose.onNodeWithText("Coach · f3").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("Next step").performClick()
+        compose.onNodeWithContentDescription("f3, white pawn").assertIsDisplayed()
+        compose.onNodeWithText("Back to game").performClick()
         val explanation = session.state.value.record!!.events.first { it.ply == 1 }.brief
         compose.onNodeWithText(explanation).performScrollTo().performClick()
         compose.onNodeWithText("Better alternative").performScrollTo().performClick()
@@ -576,9 +634,11 @@ class ScreensTest {
         assertTrue("bishop on f1" in reading.changes.first())
         reading.changes.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
         assertTrue(!state.record!!.assistedAt(2))
+        compose.onNodeWithText("scored similarly", substring = true).assertIsDisplayed()
         compose.onRoot().captureRoboImage(shot("position"))
         compose.runOnIdle { session.updatePreferences(state.preferences.copy(commentary = CommentaryLevel.QUIET)) }
         compose.onNodeWithText(reading.question).assertDoesNotExist()
+        compose.onNodeWithText("Compare").assertDoesNotExist()
         compose.runOnIdle { session.updatePreferences(state.preferences) }
 
         for ((label, level) in listOf("Hint" to HintLevel.THREAT, "Find an idea" to HintLevel.IDEA, "Suggest moves" to HintLevel.MOVE)) {
@@ -586,6 +646,7 @@ class ScreensTest {
             compose.waitUntil(TIMEOUT) { session.state.value.hint?.level == level }
             compose.onNodeWithText(session.state.value.hint!!.text).assertIsDisplayed()
         }
+        compose.onNodeWithText("Compare").assertDoesNotExist()
         val hinted = session.state.value
         assertTrue(hinted.record!!.assistedAt(2))
         val examples = hinted.hint!!.examples

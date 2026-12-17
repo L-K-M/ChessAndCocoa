@@ -17,6 +17,8 @@ The computer opponent pursues explicit, testable plans: attacking a square only 
 
 - **Untimed games** against three opponents: Gentle, Steady and Keen. No clock, no streaks, no nagging.
 - **Read the position.** The coach asks a question about the board, explains what the last two moves changed and compares material. Tap a piece to see its attackers and defenders. Choose Quiet to keep only serious feedback.
+- **Compare your last move.** A dashed arrow shows what the coach would have played on your previous turn. Tap **Compare** to see both moves from the same starting position. Step through the actual reply or a possible continuation. When the moves match, **Replay** shows the exchange.
+- **Check a destination.** Select one of your pieces. A cross beside a legal move means the opponent could capture that piece after it moves. The panel shows an example and a possible recapture. A trade can still be worth making.
 - **Show me why** replays the evidence on the board without changing the game.
 - **Honest intentions**: the opponent reveals its plan only after your move touched it, and never claims a trap it did not record beforehand.
 - **Hints on request** progress from a threat to an idea to a suggested move. Explore moves lets you play through sample replies and compare a second candidate when available. The review counts moves played with a hint as assisted.
@@ -27,6 +29,10 @@ The computer opponent pursues explicit, testable plans: attacking a square only 
 | [Reading the opening](docs/screenshots/position.png) | [Comparing moves](docs/screenshots/candidate-moves.png) | [Exploring a reply](docs/screenshots/candidate-reply.png) |
 |---|---|---|
 | ![A goal after e4 e5](docs/screenshots/position.png) | ![What Nf3 and Nc3 accomplish](docs/screenshots/candidate-moves.png) | ![One possible reply to Nc3](docs/screenshots/candidate-reply.png) |
+
+| [Coach’s choice](docs/screenshots/last-choice.png) | [Compare from the same position](docs/screenshots/compare-start.png) | [Check a destination](docs/screenshots/capture-warning.png) |
+|---|---|---|
+| ![A dashed arrow suggests f3 instead of a3](docs/screenshots/last-choice.png) | ![Compare a3 with f3, which defends the pawn on e4](docs/screenshots/compare-start.png) | ![Selecting the e2 pawn shows how dxe4 and fxe4 could follow e4](docs/screenshots/capture-warning.png) |
 
 ## Building
 

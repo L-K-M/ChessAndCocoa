@@ -7,6 +7,7 @@ struct GameScreen: View {
     let record: GameRecord
     let board: BoardViewData
     @State private var selection: String?
+    @State private var replies: [String: String] = [:]
     @State private var promotions: [String] = []
     @State private var resigning = false
     @State private var hidden = false
@@ -23,11 +24,22 @@ struct GameScreen: View {
         return board.defenders[selection] ?? []
     }
 
+    private var attackers: [String] {
+        guard let selection, playable else { return [] }
+        return board.attackers[selection] ?? []
+    }
+
+    private var comparison: MoveComparison? {
+        selection == nil && !hidden ? state.comparison : nil
+    }
+
     private var marks: Marks {
         if let replay { return replay.frame.marks }
-        var result = model.snapshot.hintMarks
-        if !hidden { result.merge(model.snapshot.marks, uniquingKeysWith: +) }
+        var result = selection == nil ? model.snapshot.hintMarks : [:]
+        if !hidden && selection == nil { result.merge(model.snapshot.marks, uniquingKeysWith: +) }
         for square in defenders { result[square, default: []].append("DEFENDER") }
+        for square in attackers { result[square, default: []].append("ATTACKER") }
+        for square in replies.keys { result[square, default: []].append("THREAT") }
         return result
     }
 
@@ -50,7 +62,7 @@ struct GameScreen: View {
                     VStack(spacing: 10) {
                         status
                         gameBoard
-                        history
+                        if replay == nil { history }
                         notes
                         actions
                     }.padding(.horizontal, 8)
@@ -60,7 +72,7 @@ struct GameScreen: View {
                 VStack(spacing: 6) {
                     status
                     gameBoard.frame(width: edge, height: edge)
-                    history
+                    if replay == nil { history }
                     panel(withStatus: false)
                     actions
                 }.padding(.horizontal, 8).padding(.bottom, 4)
@@ -78,6 +90,8 @@ struct GameScreen: View {
             }
         }
         .onChange(of: state.events.first?.id) { hidden = false }
+        .onChange(of: record.assessments.count) { hidden = false }
+        .onChange(of: prefs.commentary) { clearSelection() }
         .onChange(of: record.branchId) { replay = nil }
         .alert("Resign this game?", isPresented: $resigning) {
             Button("Keep Playing", role: .cancel) {}
@@ -112,7 +126,9 @@ struct GameScreen: View {
     private var gameBoard: some View {
         ChessBoard(board: replay?.frame.board ?? board, coordinates: prefs.showCoordinates,
                    contrast: contrast, selected: playable ? selection : nil, marks: marks,
-                   arrow: replay?.next?.board.last, replay: replay != nil,
+                   arrow: replay == nil && selection == nil ? model.snapshot.suggestion : replay?.next?.board.last,
+                   previousChoice: replay == nil && comparison != nil ? model.snapshot.previousChoice : nil,
+                   replay: replay != nil,
                    line: replay?.key ?? record.branchId,
                    ply: replay?.step ?? Int(record.ply) + (state.pendingMove == nil ? 0 : 1),
                    tap: playable ? tap : nil)
@@ -121,6 +137,7 @@ struct GameScreen: View {
 
     private func clearSelection() {
         selection = nil
+        replies = [:]
         promotions = []
     }
 
@@ -138,6 +155,7 @@ struct GameScreen: View {
             }
         }
         selection = selection != square && board.pieces[square] != nil ? square : nil
+        replies = selection.map { model.session.captureReplies(origin: $0) } ?? [:]
     }
 
     private var promotionSheet: some View {
@@ -214,8 +232,10 @@ struct GameScreen: View {
             if withStatus { status }
             notes
             if withStatus {
-                Text("Moves").foregroundStyle(Color.sage).bold().frame(maxWidth: .infinity, alignment: .leading)
-                history
+                if replay == nil {
+                    Text("Moves").foregroundStyle(Color.sage).bold().frame(maxWidth: .infinity, alignment: .leading)
+                    history
+                }
                 if typeSize.isAccessibilitySize { actions }
             }
         }
@@ -226,13 +246,21 @@ struct GameScreen: View {
     private var notes: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let replay {
-                EvidencePanel(replay: replay, step: { self.replay?.step = $0 },
-                              choose: { show(replay.event, line: $0) })
+                switch replay.source {
+                case let .evidence(event, line):
+                    EvidencePanel(event: event, line: line, replay: replay, step: { self.replay?.step = $0 },
+                                  choose: { show(event, line: $0) })
+                case let .examples(source, examples, index):
+                    ExamplePanel(source: source, examples: examples, index: index, step: replay.step,
+                                 choose: { explore(source, index: $0) })
+                }
             } else {
-                CoachPanel(state: state, selection: selection, defenders: defenders, pieces: board.pieces,
-                           hidden: $hidden, show: { show($0, line: .main) })
+                CoachPanel(state: state, selection: selection, defenders: defenders, attackers: attackers,
+                           replies: replies, comparison: comparison,
+                           compare: { explore(.lastMove, index: comparison?.alternative == nil ? 0 : 1) },
+                           pieces: board.pieces, hidden: $hidden, show: { show($0, line: .main) })
             }
-            MarkLegend(marks: marks)
+            if selection == nil { MarkLegend(marks: marks) }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).padding(.horizontal, 8)
     }
@@ -241,7 +269,23 @@ struct GameScreen: View {
         let frames = model.session.evidence(event: event, line: line)
         guard !frames.isEmpty else { return }
         clearSelection()
-        replay = Replay(event: event, frames: frames, line: line)
+        replay = Replay(source: .evidence(event, line), frames: frames)
+    }
+
+    private func explore(_ source: ExampleSource, index: Int) {
+        let examples = source == .hint ? state.hint?.examples : state.comparison?.lines
+        guard let examples, examples.indices.contains(index) else { return }
+        let frames = source == .hint ? model.session.preview(index: Int32(index)) : model.snapshot.compare(index: Int32(index))
+        guard !frames.isEmpty else { return }
+        clearSelection()
+        replay = Replay(source: .examples(source, examples, index), frames: frames)
+    }
+
+    private var hintTitle: LocalizedStringKey {
+        if state.hint?.examples.isEmpty == false { return "Explore Moves" }
+        if state.hint?.level == .threat { return "Find an Idea" }
+        if state.hint?.level == .idea { return "Suggest Moves" }
+        return model.snapshot.hasHint ? "Another Hint" : "Hint"
     }
 
     @ViewBuilder private var actions: some View {
@@ -260,8 +304,10 @@ struct GameScreen: View {
                     action("Review Game", "book", .cocoa, .cream) { replay = nil; model.path.append(.review) }
                     action("New Game", "plus") { replay = nil; model.choosingGame = true }
                 } else {
-                    action(model.snapshot.hasHint ? "Another Hint" : "Hint", "lightbulb", .honey, .umber) { model.session.hint() }
-                        .disabled(!playable)
+                    action(hintTitle, "lightbulb", .honey, .umber) {
+                        if state.hint?.examples.isEmpty == false { explore(.hint, index: 0) }
+                        else { model.session.hint() }
+                    }.disabled(!playable)
                 }
                 action("Take Back", "arrow.uturn.backward") { model.session.takeBack() }
                     .disabled(record.assessments.isEmpty || state.phase == .assessing)
