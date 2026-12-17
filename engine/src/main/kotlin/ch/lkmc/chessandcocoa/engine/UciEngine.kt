@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ch.lkmc.chessandcocoa.engine
 
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * A UCI client over one [UciTransport]. One search runs at a time; callers
@@ -17,21 +18,13 @@ import java.util.concurrent.TimeUnit
  */
 class UciEngine(private val transport: UciTransport, private val timeouts: UciTimeouts = UciTimeouts()) : AutoCloseable {
 
-    private val lines = LinkedBlockingQueue<String>()
-
-    @Volatile
-    private var closed = false
+    private val inbox = UciInbox(transport)
 
     /** Engine name from "id name", known after [start]. */
     var name: String = "unknown"
         private set
 
     private var applied: AppliedOptions? = null
-
-    private val reader = Thread({ pump() }, "uci-reader").apply {
-        isDaemon = true
-        start()
-    }
 
     /** Performs the UCI handshake. Must be called once before [analyze]. */
     fun start() {
@@ -61,15 +54,15 @@ class UciEngine(private val transport: UciTransport, private val timeouts: UciTi
 
         val collector = InfoCollector(request.multiPv)
         var stopped = false
-        var stopDeadline = Long.MAX_VALUE
+        var stopDeadline: TimeMark? = null
         while (true) {
             if (!stopped && isCancelled()) {
                 transport.send("stop")
                 stopped = true
-                stopDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeouts.stopMillis)
+                stopDeadline = TimeSource.Monotonic.markNow() + timeouts.stopMillis.milliseconds
             }
-            if (System.nanoTime() > stopDeadline) throw EngineException("Engine did not stop its search")
-            val line = poll() ?: if (closed) throw EngineException("Engine exited during search") else continue
+            if (stopDeadline?.hasPassedNow() == true) throw EngineException("Engine did not stop its search")
+            val line = poll() ?: if (inbox.closed) throw EngineException("Engine exited during search") else continue
             if (line.startsWith("info ")) collector.accept(line)
             if (line.startsWith("bestmove")) {
                 val best = line.split(' ').getOrNull(1)?.takeUnless { it == "(none)" }
@@ -86,8 +79,7 @@ class UciEngine(private val transport: UciTransport, private val timeouts: UciTi
     }
 
     override fun close() {
-        closed = true
-        transport.close()
+        inbox.close()
     }
 
     private fun configure(request: AnalysisRequest) {
@@ -111,26 +103,15 @@ class UciEngine(private val transport: UciTransport, private val timeouts: UciTi
 
     /** The next line, or null once the engine has exited; throws after [UciTimeouts.responseMillis] of silence. */
     private fun next(awaiting: String): String? {
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeouts.responseMillis)
-        while (System.nanoTime() < deadline) {
+        val deadline = TimeSource.Monotonic.markNow() + timeouts.responseMillis.milliseconds
+        while (deadline.hasNotPassedNow()) {
             poll()?.let { return it }
-            if (closed) return null
+            if (inbox.closed) return null
         }
         throw EngineException("Engine went quiet while waiting for $awaiting")
     }
 
-    private fun poll(): String? = lines.poll(POLL_MILLIS, TimeUnit.MILLISECONDS)
-
-    private fun pump() {
-        while (true) {
-            val line = runCatching { transport.readLine() }.getOrNull()
-            if (line == null) {
-                closed = true
-                return
-            }
-            lines.put(line)
-        }
-    }
+    private fun poll(): String? = inbox.poll(POLL_MILLIS)
 
     private data class AppliedOptions(val threads: Int, val hashMb: Int, val multiPv: Int)
 
@@ -168,7 +149,7 @@ data class UciTimeouts(
  */
 internal class InfoCollector(private val multiPv: Int) {
 
-    private val bySlot = sortedMapOf<Int, CandidateLine>()
+    private val bySlot = mutableMapOf<Int, CandidateLine>()
 
     var nodes: Long = 0
         private set
@@ -180,7 +161,7 @@ internal class InfoCollector(private val multiPv: Int) {
         if (parsed.multiPv <= multiPv) bySlot[parsed.multiPv] = parsed
     }
 
-    fun lines(): List<CandidateLine> = bySlot.values.toList()
+    fun lines(): List<CandidateLine> = bySlot.values.sortedBy { it.multiPv }
 
     private fun parseInfo(tokens: List<String>): CandidateLine? {
         var depth = 0

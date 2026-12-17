@@ -5,7 +5,8 @@ import ch.lkmc.chessandcocoa.engine.AnalysisRequest
 import ch.lkmc.chessandcocoa.engine.AnalysisResult
 import ch.lkmc.chessandcocoa.engine.UciEngine
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
+import ch.lkmc.chessandcocoa.coach.ioDispatcher
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -39,16 +40,13 @@ interface Analyst {
  */
 class EngineAnalyst(
     private val engine: UciEngine,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val dispatcher: CoroutineDispatcher = ioDispatcher,
     private val cacheSize: Int = DEFAULT_CACHE_SIZE,
 ) : Analyst {
 
     private val mutex = Mutex()
 
-    private val cache = object : LinkedHashMap<AnalysisRequest, AnalysisResult>(cacheSize, LOAD_FACTOR, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<AnalysisRequest, AnalysisResult>): Boolean =
-            size > cacheSize
-    }
+    private val cache = linkedMapOf<AnalysisRequest, AnalysisResult>()
 
     @Volatile
     override var searchCount: Int = 0
@@ -59,7 +57,11 @@ class EngineAnalyst(
         private set
 
     override suspend fun analyze(request: AnalysisRequest): AnalysisResult = mutex.withLock {
-        cache[request]?.let { return@withLock it }
+        // Reinsertion moves a hit to the newest end on both JVM and Native.
+        cache.remove(request)?.let {
+            cache[request] = it
+            return@withLock it
+        }
 
         val job = currentCoroutineContext().job
         val result = withContext(dispatcher) { engine.analyze(request) { !job.isActive } }
@@ -71,11 +73,11 @@ class EngineAnalyst(
         searchCount++
         nodeCount += result.nodes
         cache[request] = result
+        if (cache.size > cacheSize) cache.remove(cache.keys.first())
         result
     }
 
     private companion object {
         const val DEFAULT_CACHE_SIZE = 512
-        const val LOAD_FACTOR = 0.75f
     }
 }

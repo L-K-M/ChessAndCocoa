@@ -4,6 +4,8 @@ package ch.lkmc.chessandcocoa.engine
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * A line-based UCI channel to one engine instance. Implementations hide how
@@ -45,5 +47,31 @@ class ProcessUciTransport(executable: File) : UciTransport {
 
     private companion object {
         const val QUIT_GRACE_SECONDS = 2L
+    }
+}
+
+/** The JVM transports block in readLine. Keep cancellation polls independent of the reader. */
+internal class UciInbox(private val transport: UciTransport) {
+    private val lines = LinkedBlockingQueue<String>()
+
+    @Volatile
+    var closed = false
+        private set
+
+    init {
+        kotlin.concurrent.thread(isDaemon = true, name = "uci-reader") {
+            while (true) {
+                val line = runCatching { transport.readLine() }.getOrNull() ?: break
+                lines.put(line)
+            }
+            closed = true
+        }
+    }
+
+    fun poll(millis: Long): String? = lines.poll(millis, TimeUnit.MILLISECONDS)
+
+    fun close() {
+        closed = true
+        transport.close()
     }
 }

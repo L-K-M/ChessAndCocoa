@@ -19,7 +19,7 @@ import ch.lkmc.chessandcocoa.coach.plan.Planner
 import ch.lkmc.chessandcocoa.coach.plan.PolicyBlock
 import ch.lkmc.chessandcocoa.coach.plan.PolicyChoice
 import ch.lkmc.chessandcocoa.coach.plan.TransitionReason
-import java.util.SplittableRandom
+import ch.lkmc.chessandcocoa.coach.ConcessionRandom
 
 /** Everything a decision may depend on; nothing learned later can enter (R2). */
 data class DecisionInput(
@@ -118,7 +118,11 @@ class MoveSelector(private val searcher: Searcher, private val budgets: AnalystB
             move = chosen.choice.action.move
             basis = SelectionBasis.PLAN
             role = roleOf(move, baseline.first, root)
-            considered.replaceAll { if (it.episodeId == chosen.plan.episodeId) it.copy(outcome = ConsiderationOutcome.CHOSEN) else it }
+            considered.forEachIndexed { index, plan ->
+                if (plan.episodeId == chosen.plan.episodeId) {
+                    considered[index] = plan.copy(outcome = ConsiderationOutcome.CHOSEN)
+                }
+            }
         } else {
             move = baseline.first
             basis = baseline.second
@@ -201,7 +205,7 @@ class MoveSelector(private val searcher: Searcher, private val budgets: AnalystB
         if (Obligation.FORCED_MOVE in obligations || protectedDefense) return best to SelectionBasis.IMMEDIATE_OBLIGATION
 
         if (input.difficulty.concessionPercent > 0 && !ScoreMath.isWinningMate(bestScore)) {
-            val random = SplittableRandom(input.seed * SEED_MIX + input.game.ply)
+            val random = ConcessionRandom(input.seed * SEED_MIX + input.game.ply)
             if (random.nextInt(PERCENT) < input.difficulty.concessionPercent) {
                 val options = lines.drop(1).filter { line ->
                     val loss = ScoreMath.lossCp(bestScore, root.score(line, side))
