@@ -54,13 +54,15 @@ import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.evidence.SquareRole
 import ch.lkmc.chessandcocoa.coach.teach.CommentaryLevel
 import ch.lkmc.chessandcocoa.coach.teach.Hint
-import ch.lkmc.chessandcocoa.coach.teach.HintExample
+import ch.lkmc.chessandcocoa.coach.teach.MoveComparison
+import ch.lkmc.chessandcocoa.coach.teach.MoveExample
 import ch.lkmc.chessandcocoa.coach.teach.OpponentIntent
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.session.EvidenceFrame
 import ch.lkmc.chessandcocoa.session.EvidenceLine
 import ch.lkmc.chessandcocoa.session.Phase
 import ch.lkmc.chessandcocoa.session.SessionState
+import ch.lkmc.chessandcocoa.ui.board.ChoiceGlyph
 import ch.lkmc.chessandcocoa.ui.board.MarkGlyph
 import ch.lkmc.chessandcocoa.ui.board.pieceName
 import ch.lkmc.chessandcocoa.ui.board.roleLabel
@@ -151,6 +153,7 @@ data class Protection(
     val piece: Piece,
     val defenders: List<Pair<Square, Piece>>,
     val attackers: List<Pair<Square, Piece>>,
+    val replies: List<String>,
 )
 
 /**
@@ -163,6 +166,8 @@ fun CoachPanel(
     state: SessionState,
     marks: List<MarkedSquare>,
     protection: Protection?,
+    comparison: MoveComparison?,
+    onCompare: () -> Unit,
     feedbackHidden: Boolean,
     onToggleFeedback: () -> Unit,
     onShowWhy: (TeachingEvent) -> Unit,
@@ -175,7 +180,8 @@ fun CoachPanel(
     ) {
         protection?.let { ProtectionNote(it) }
         state.hint?.let { HintNote(it) }
-        if (marks.isNotEmpty()) MarkLegend(marks.map { it.role }.toSet())
+        comparison?.let { LastChoice(it, onCompare) }
+        if (marks.isNotEmpty() && protection == null) MarkLegend(marks.map { it.role }.toSet())
         state.opponentIntent?.let { IntentNote(it) }
         if (state.events.isNotEmpty()) {
             Notes(state.events, feedbackHidden, onToggleFeedback, onShowWhy)
@@ -191,6 +197,34 @@ fun CoachPanel(
         }
 
         if (history == HistoryPlacement.IN_PANEL) MoveHistory(state.moves, HistoryLayout.FLOW)
+    }
+}
+
+@Composable
+private fun LastChoice(comparison: MoveComparison, onCompare: () -> Unit) {
+    val same = comparison.alternative == null
+    val summary = when {
+        same -> stringResource(R.string.choice_same, comparison.playedSan)
+        comparison.similarScores -> stringResource(R.string.choice_close, comparison.choiceSan, comparison.playedSan)
+        else -> stringResource(R.string.choice_pair, comparison.playedSan, comparison.choiceSan)
+    }
+    Surface(
+        onClick = onCompare,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.fillMaxWidth().heightIn(min = Space.touchTarget),
+    ) {
+        Row(
+            Modifier.padding(horizontal = Space.m, vertical = Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            ChoiceGlyph()
+            Text(summary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(stringResource(if (same) R.string.choice_replay else R.string.choice_compare), style = MaterialTheme.typography.labelLarge)
+            Icon(painterResource(R.drawable.ic_chevron_right), null, modifier = Modifier.size(16.dp))
+        }
     }
 }
 
@@ -214,6 +248,13 @@ private fun ProtectionNote(protection: Protection) {
                 }
                 Text(summary, style = MaterialTheme.typography.bodyLarge)
                 Participants(protection.defenders, SquareRole.DEFENDER)
+                if (protection.replies.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        MarkGlyph(SquareRole.THREAT)
+                        Text(stringResource(R.string.capture_possible), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = Space.s))
+                    }
+                    protection.replies.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
             }
         }
     }
@@ -394,7 +435,7 @@ fun EvidencePanel(event: TeachingEvent, frames: List<EvidenceFrame>, step: Int, 
 /** Switch examples at their common root. The toolbar walks the illustrated line. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PreviewPanel(examples: List<HintExample>, index: Int, step: Int, onSelect: (Int) -> Unit) {
+internal fun PreviewPanel(source: ExampleSource, examples: List<MoveExample>, index: Int, step: Int, onSelect: (Int) -> Unit) {
     val example = examples[index]
     val scroll = key(index, step) { rememberScrollState() }
     Column(
@@ -404,17 +445,37 @@ fun PreviewPanel(examples: List<HintExample>, index: Int, step: Int, onSelect: (
         if (examples.size > 1) {
             FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
                 examples.forEachIndexed { i, option ->
-                    StepChip(option.line.sans.first(), i == index) { onSelect(i) }
+                    val san = option.line.sans.first()
+                    val label = when {
+                        source == ExampleSource.HINT -> san
+                        i == 0 -> stringResource(R.string.choice_you, san)
+                        else -> stringResource(R.string.choice_coach, san)
+                    }
+                    StepChip(label, i == index) { onSelect(i) }
                 }
             }
         }
-        Text(stringResource(R.string.hint_line, example.line.sans.joinToString("  ")), style = MaterialTheme.typography.titleSmall)
-        val annotation = if (step == 0) R.string.hint_try else if (step % 2 == 1) R.string.hint_you else R.string.hint_reply
+        val actual = source == ExampleSource.LAST_MOVE && index == 0
+        val lineLabel = if (actual) R.string.choice_actual else R.string.hint_line
+        Text(stringResource(lineLabel, example.line.sans.joinToString("  ")), style = MaterialTheme.typography.titleSmall)
+        val annotation = when {
+            step == 0 && source == ExampleSource.LAST_MOVE -> R.string.choice_before
+            step == 0 -> R.string.hint_try
+            step % 2 == 1 -> R.string.hint_you
+            else -> R.string.hint_reply
+        }
         Text(
             stringResource(annotation, example.annotations[maxOf(0, step - 1)]),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
+        if (source == ExampleSource.LAST_MOVE && step == 0 && examples.size == 2) {
+            val other = examples[1 - index].annotations.first()
+            Text(stringResource(if (index == 0) R.string.choice_coach else R.string.choice_you, other), style = MaterialTheme.typography.bodyMedium)
+        }
+        if (step > 0 && step < example.annotations.size) {
+            Text(stringResource(R.string.choice_next, example.annotations[step]), style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

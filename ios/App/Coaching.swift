@@ -34,6 +34,10 @@ struct CoachPanel: View {
     let state: SessionState
     let selection: String?
     let defenders: [String]
+    let attackers: [String]
+    let replies: [String: String]
+    let comparison: MoveComparison?
+    let compare: () -> Void
     let pieces: [String: String]
     @Binding var hidden: Bool
     let show: (TeachingEvent) -> Void
@@ -42,17 +46,23 @@ struct CoachPanel: View {
         if let selection, let piece = pieces[selection] {
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(pieceName(piece)) on \(selection)").bold().accessibilityAddTraits(.isHeader)
+                if !attackers.isEmpty {
+                    Text("Attacked by")
+                    participants(attackers, role: "ATTACKER")
+                }
                 if defenders.isEmpty {
                     Text("Not protected by any piece.")
                 } else {
                     Text(defenders.count == 1 ? "Protected by one piece" : "Protected by \(defenders.count) pieces")
-                    ForEach(defenders, id: \.self) { square in
-                        if let code = pieces[square] {
-                            HStack {
-                                MarkIcon(role: "DEFENDER", size: 12)
-                                Text("\(pieceName(code)) on \(square)")
-                            }
-                        }
+                    participants(defenders, role: "DEFENDER")
+                }
+                if !replies.isEmpty {
+                    HStack {
+                        MarkIcon(role: "THREAT", size: 14)
+                        Text("Can be taken after moving").font(.reading(15).bold())
+                    }
+                    ForEach(replies.keys.sorted(), id: \.self) { key in
+                        if let reply = replies[key] { Text(reply).font(.reading(16)) }
                     }
                 }
             }.padding(14).background(Color.surface, in: .rect(cornerRadius: 16))
@@ -62,8 +72,33 @@ struct CoachPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Hint", systemImage: "lightbulb").bold()
                 Text(hint.text)
+                ForEach(hint.examples.dropFirst().map { $0.annotations[0] }, id: \.self) { note in
+                    Text("Compare · \(note)").font(.reading(16))
+                }
                 Text("Moves made after a hint are marked as assisted in the review.").font(.reading(14))
             }.padding(14).foregroundStyle(Color.umber).background(Color.honey, in: .rect(cornerRadius: 16))
+        }
+
+        if let choice = comparison {
+            Button(action: compare) {
+                HStack(spacing: 8) {
+                    ChoiceArrow().frame(width: 38, height: 24)
+                    Group {
+                        if choice.alternative == nil {
+                            Text("You and the coach chose \(choice.playedSan)")
+                        } else if choice.similarScores {
+                            Text("Coach chose \(choice.choiceSan)\nYour \(choice.playedSan) scored similarly")
+                        } else {
+                            Text("You played \(choice.playedSan)\nCoach chose \(choice.choiceSan)")
+                        }
+                    }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(choice.alternative == nil ? "Replay" : "Compare").bold()
+                    Image(systemName: "chevron.right").accessibilityHidden(true)
+                }
+                .font(.reading(15)).padding(.horizontal, 10).padding(.vertical, 4)
+                .frame(minHeight: 44).foregroundStyle(Color.forest)
+                .background(Color.leaf, in: .rect(cornerRadius: 12))
+            }.buttonStyle(.plain)
         }
 
         if let idea = state.opponentIntent {
@@ -102,38 +137,118 @@ struct CoachPanel: View {
                 }
             }.padding(.horizontal, 14).padding(.vertical, 8)
                 .background(Color.surface, in: .rect(cornerRadius: 16))
-        } else if state.hint == nil && state.opponentIntent == nil && selection == nil {
-            Text("When a move matters, I explain it here.").foregroundStyle(Color.muted)
+        }
+        if let reading = state.reading, state.preferences.commentary != .quiet,
+           !hidden, state.hint == nil, selection == nil {
+            Text(reading.question)
+            ForEach(reading.changes, id: \.self) { Text($0).font(.reading(16)) }
+            Text(reading.material).font(.reading(15).bold()).foregroundStyle(Color.sage)
+            if reading.changes.isEmpty {
+                Text("Tap a piece to see its attackers and defenders.").font(.reading(14))
+            }
+        }
+    }
+
+    private func participants(_ squares: [String], role: String) -> some View {
+        ForEach(squares, id: \.self) { square in
+            if let code = pieces[square] {
+                HStack {
+                    MarkIcon(role: role, size: 12)
+                    Text("\(pieceName(code)) on \(square)")
+                }
+            }
         }
     }
 }
 
 /// A replay holds its own frames even if a pending opponent reply arrives.
 struct Replay {
-    let event: TeachingEvent
+    enum Source {
+        case evidence(TeachingEvent, EvidenceLine)
+        case examples(ExampleSource, [MoveExample], Int)
+    }
+    let source: Source
     let frames: [ReplayFrame]
-    let line: EvidenceLine
     var step = 0
-    var key: String { event.id + line.name }
+    var key: String {
+        switch source {
+        case let .evidence(event, line): event.id + line.name
+        case let .examples(kind, _, index): "\(kind)-\(index)"
+        }
+    }
     var frame: ReplayFrame { frames[step] }
     var next: ReplayFrame? { step + 1 < frames.count ? frames[step + 1] : nil }
 }
 
+enum ExampleSource { case hint, lastMove }
+
+struct ExamplePanel: View {
+    let source: ExampleSource
+    let examples: [MoveExample]
+    let index: Int
+    let step: Int
+    let choose: (Int) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let example = examples[index]
+        if examples.count > 1 {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+            layout {
+                ForEach(examples.indices, id: \.self) { i in
+                    let san = examples[i].line.sans[0]
+                    let label = source == .hint ? san : i == 0 ? String(localized: "You · \(san)") : String(localized: "Coach · \(san)")
+                    Button(label) { choose(i) }
+                        .font(.reading(16).bold()).padding(.horizontal, 10).frame(minHeight: 44)
+                        .foregroundStyle(i == index ? Color.cream : Color.ink)
+                        .background(i == index ? Color.cocoa : Color.surface, in: .rect(cornerRadius: 12))
+                        .accessibilityAddTraits(i == index ? .isSelected : [])
+                }
+            }
+        }
+        let moves = example.line.sans.joined(separator: "  ")
+        if source == .lastMove && index == 0 {
+            Text("Played in your game · \(moves)").bold()
+        } else {
+            Text("One possible line · \(moves)").bold()
+        }
+        let note = example.annotations[max(0, step - 1)]
+        if step == 0 {
+            if source == .hint { Text("Try this · \(note)") }
+            else {
+                Text("Before your move · \(note)")
+                if examples.count == 2 {
+                    let other = examples[1 - index].annotations[0]
+                    if index == 0 { Text("Coach · \(other)").font(.reading(16)) }
+                    else { Text("You · \(other)").font(.reading(16)) }
+                }
+            }
+        } else {
+            if step.isMultiple(of: 2) { Text("My reply · \(note)") }
+            else { Text("You · \(note)") }
+            if step < example.annotations.count {
+                Text("Next · \(example.annotations[step])").font(.reading(16))
+            }
+        }
+    }
+}
+
 struct EvidencePanel: View {
+    let event: TeachingEvent
+    let line: EvidenceLine
     let replay: Replay
     let step: (Int) -> Void
     let choose: (EvidenceLine) -> Void
 
     var body: some View {
-        let event = replay.event
         Notation(label: event.moveLabel, tone: event.tone)
         Text(event.brief)
         if event.alternative != nil {
-            Picker("Line", selection: Binding(get: { replay.line }, set: choose)) {
+            Picker("Line", selection: Binding(get: { line }, set: choose)) {
                 Text("Your Move").tag(EvidenceLine.main)
                 Text("Better Alternative").tag(EvidenceLine.alternative)
             }.pickerStyle(.segmented)
-            if replay.line == .alternative { Text("If the same capture is tried, you can recapture.") }
+            if line == .alternative { Text("If the same capture is tried, you can recapture.") }
         }
         if replay.frames.count > 1 {
             Text("The line · Step \(replay.step + 1) of \(replay.frames.count)").bold().foregroundStyle(Color.sage)
@@ -162,7 +277,7 @@ struct EvidencePanel: View {
     }
 
     private var start: String {
-        let continuation = replay.line == .alternative ? replay.event.alternative : replay.event.evidence
-        return continuation?.fromPly == replay.event.ply ? String(localized: "After your move") : String(localized: "Before your move")
+        let continuation = line == .alternative ? event.alternative : event.evidence
+        return continuation?.fromPly == event.ply ? String(localized: "After your move") : String(localized: "Before your move")
     }
 }

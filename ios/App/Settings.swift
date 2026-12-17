@@ -11,7 +11,7 @@ struct SettingsScreen: View {
             Section("Coaching") {
                 Text("How much I explain").bold().accessibilityAddTraits(.isHeader)
                 choice("Quiet", "Only serious moments.", prefs.commentary == .quiet) { update(commentary: .quiet) }
-                choice("Normal", "Serious moments and how your moves affect my plans.", prefs.commentary == .normal) {
+                choice("Normal", "Compare your move with the coach’s pick, see possible captures and learn how you affected my plans.", prefs.commentary == .normal) {
                     update(commentary: .normal)
                 }
                 choice("Detailed", "Also notes on good moves and my plan changes.", prefs.commentary == .detailed) {

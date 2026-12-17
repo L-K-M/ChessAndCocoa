@@ -47,6 +47,19 @@ object ClaimVerifier {
         return Continuation(game.ply, game.current.fen(), moves, sans)
     }
 
+    /** Check the resulting board, including pins, en passant and automatic draws. */
+    internal fun captureReply(game: Game, move: Move): Continuation? {
+        val after = game.play(move)
+        if (after.outcome() != null) return null
+        val position = after.current
+        val capture = position.legalMoves().firstOrNull { position.capturedSquare(it) == move.to } ?: return null
+        val taken = after.play(capture)
+        val recapture = if (taken.outcome() != null) null else taken.current.legalMoves().firstOrNull {
+            taken.current.capturedSquare(it) == capture.to
+        }
+        return example(game, listOfNotNull(move, capture, recapture).map { it.uci })
+    }
+
     private const val EXAMPLE_PLIES = 3
 
     /** Intent wording must describe the decision that actually produced this position. */

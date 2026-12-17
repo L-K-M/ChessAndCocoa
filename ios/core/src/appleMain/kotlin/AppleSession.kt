@@ -27,6 +27,7 @@ internal val storageDispatcher get() = Dispatchers.Default
 class BoardViewData(snapshot: BoardSnapshot) {
     val whiteBelow = snapshot.orientation == Side.WHITE
     val pieces = snapshot.pieces.entries.associate { it.key.name to it.value.fenChar.toString() }
+    val attackers = snapshot.attackers.entries.associate { it.key.name to it.value.map { square -> square.name } }
     val defenders = snapshot.defenders.entries.associate { it.key.name to it.value.map { square -> square.name } }
     val moves = snapshot.legalMoves.values.flatten().map { it.uci }
     val last = snapshot.lastMove?.uci
@@ -45,7 +46,10 @@ private fun List<MarkedSquare>.associateByRole() =
 class Presentation(val state: SessionState) {
     val live = state.board?.let(::BoardViewData)
     val preview = state.resumable?.board?.let(::BoardViewData)
-    val marks = state.events.filter { it.ply == state.record?.ply }.flatMap { it.marks }.associateByRole()
+    fun compare(index: Int) = state.compare(index).map(::ReplayFrame)
+    val previousChoice = state.comparison?.choice?.uci
+    val suggestion = state.hint?.suggestion?.uci
+    val marks = state.events.filter { state.pendingMove == null && it.ply == state.record?.ply }.flatMap { it.marks }.associateByRole()
     val hintMarks = state.hint?.marks.orEmpty().associateByRole()
     val hasHint = state.record?.let { it.hintLevelAt(it.ply) != null } ?: false
 }
@@ -70,6 +74,11 @@ class AppleSession(storage: Storage, transport: UciTransport) {
     fun play(uci: String) {
         session.state.value.board?.legalMoves?.values?.flatten()?.firstOrNull { it.uci == uci }?.let(session::play)
     }
+    fun captureReplies(origin: String): Map<String, String> {
+        val square = session.state.value.board?.legalMoves?.keys?.firstOrNull { it.name == origin } ?: return emptyMap()
+        return session.captureReplies(square).mapKeys { it.key.name }
+    }
+    fun preview(index: Int) = session.preview(index).map(::ReplayFrame)
     fun hint() = session.hint()
     fun takeBack() = session.takeBack()
     fun resign() = session.resign()

@@ -9,6 +9,7 @@ import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.analysis.Searcher
+import ch.lkmc.chessandcocoa.coach.assess.Confidence
 import ch.lkmc.chessandcocoa.coach.decide.Difficulty
 import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimBuilder
@@ -172,6 +173,82 @@ class GameSessionTest {
         resumed.resume()
         val restored = awaitPly(resumed, 2).record!!
         assertEquals(state.record!!.decisions, restored.decisions)
+    }
+
+    @Test
+    fun compareAnOrdinaryMoveEvenWithoutFeedbackAndResumeIt() = runBlocking {
+        val session = session()
+        session.newGame(SideChoice.WHITE, Difficulty.STEADY)
+        val opening = awaitPly(session, 0)
+        assertNull(opening.comparison)
+        val move = opening.record!!.game.current.legalMoves().last()
+        session.play(move)
+        val state = awaitPly(session, 2)
+        val record = state.record!!
+        val comparison = assertNotNull(state.comparison)
+        assertTrue(state.events.isEmpty())
+        assertTrue(comparison.similarScores)
+        assertEquals(record.assessments.single().quality.bestMove, comparison.choice)
+        assertEquals(record.moves, comparison.played.line.moves)
+        assertEquals(move, comparison.played.line.moves.first())
+        val actual = state.compare(0)
+        val alternative = state.compare(1)
+        assertEquals(actual.first(), alternative.first())
+        assertEquals(state.board!!.pieces, actual.last().board.pieces)
+        assertEquals(comparison.choice, alternative[1].board.lastMove)
+        assertTrue((actual + alternative).all { it.board.legalMoves.isEmpty() })
+        assertTrue(state.compare(-1).isEmpty() && state.compare(2).isEmpty())
+        assertEquals(record, session.state.value.record)
+        session.flushSaves()
+
+        val resumed = session()
+        resumed.resume()
+        assertEquals(comparison, awaitPly(resumed, 2).comparison)
+        resumed.updatePreferences(state.preferences.copy(commentary = CommentaryLevel.QUIET))
+        assertNull(resumed.state.value.comparison)
+        assertTrue(resumed.state.value.compare(0).isEmpty())
+        resumed.updatePreferences(state.preferences)
+        assertEquals(comparison, resumed.state.value.comparison)
+        resumed.hint()
+        assertNull(resumed.state.value.comparison)
+        assertNull(awaitPly(resumed, 2).comparison)
+        resumed.takeBack()
+        assertNull(awaitPly(resumed, 0).comparison)
+    }
+
+    @Test
+    fun matchingTheCoachHasOnlyOneLineAndAnUncertainChoiceStaysHidden() = runBlocking {
+        val session = session()
+        session.newGame(SideChoice.BLACK, Difficulty.STEADY, BLACK_TO_MOVE_FEN)
+        val opening = awaitPly(session, 0)
+        val move = opening.record!!.game.current.legalMoves().first()
+        session.play(move)
+        val state = awaitPly(session, 2)
+        assertEquals(move, assertNotNull(state.comparison).choice)
+        assertTrue(state.compare(1).isEmpty())
+        assertEquals(Side.BLACK, state.compare(0).first().board.orientation)
+        val record = state.record!!
+        val assessment = record.assessments.single()
+        val coach = Coach(Searcher(analyst))
+        val uncertain = assessment.copy(quality = assessment.quality.copy(confidence = Confidence.REDUCED))
+        assertNull(coach.compareLastMove(record.copy(assessments = listOf(uncertain))))
+        val unrelated = assessment.copy(coachLine = listOf("e2e4"))
+        assertNull(coach.compareLastMove(record.copy(assessments = listOf(unrelated))))
+        val wrongPly = assessment.copy(ply = 1)
+        assertNull(coach.compareLastMove(record.copy(assessments = listOf(wrongPly))))
+    }
+
+    @Test
+    fun captureWarningsAreOptionalAndDoNotChangeTheRecord() = runBlocking {
+        val session = session()
+        session.newGame(SideChoice.WHITE, Difficulty.STEADY, "6k1/8/8/8/3p4/8/4P3/6K1 w - - 0 1")
+        val opening = awaitPly(session, 0)
+        val replies = session.captureReplies(Square.parse("e2"))
+        assertTrue("en passant" in replies.getValue(Square.parse("e4")))
+        assertTrue(session.captureReplies(Square.parse("d4")).isEmpty())
+        assertEquals(opening.record, session.state.value.record)
+        session.updatePreferences(opening.preferences.copy(commentary = CommentaryLevel.QUIET))
+        assertTrue(session.captureReplies(Square.parse("e2")).isEmpty())
     }
 
     @Test

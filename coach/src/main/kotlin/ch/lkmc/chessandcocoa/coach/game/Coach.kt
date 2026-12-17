@@ -4,6 +4,7 @@ package ch.lkmc.chessandcocoa.coach.game
 import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
+import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.analysis.AnalystBudgets
 import ch.lkmc.chessandcocoa.coach.analysis.Searcher
 import ch.lkmc.chessandcocoa.coach.assess.MoveAssessor
@@ -17,6 +18,9 @@ import ch.lkmc.chessandcocoa.coach.evidence.ClaimBuilder
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
 import ch.lkmc.chessandcocoa.coach.plan.PlanStatus
 import ch.lkmc.chessandcocoa.coach.render.BoardReading
+import ch.lkmc.chessandcocoa.coach.render.captureReply
+import ch.lkmc.chessandcocoa.coach.teach.MoveComparison
+import ch.lkmc.chessandcocoa.coach.teach.lastComparison
 import ch.lkmc.chessandcocoa.coach.render.Renderer
 import ch.lkmc.chessandcocoa.coach.render.readBoard
 import ch.lkmc.chessandcocoa.coach.teach.DisclosureSetting
@@ -72,6 +76,18 @@ class Coach(searcher: Searcher, private val budgets: AnalystBudgets = AnalystBud
 
     fun readBoard(record: GameRecord): BoardReading? =
         if (record.isHumanTurn) Renderer.readBoard(record.game) else null
+
+    fun compareLastMove(record: GameRecord): MoveComparison? = lastComparison(record)
+
+    /** One legal capture per destination, without searching or revealing a recorded plan. */
+    fun captureReplies(record: GameRecord, square: Square): Map<Square, String> {
+        if (!record.isHumanTurn) return emptyMap()
+        val game = record.game
+        return game.current.legalMovesFrom(square).mapNotNull { move ->
+            val line = ClaimVerifier.captureReply(game, move) ?: return@mapNotNull null
+            move.to to Renderer.captureReply(line)
+        }.distinctBy { it.first }.toMap()
+    }
 
     /** Warms the analyst on the human's decision while they think (Section 14.2). Safe to cancel. */
     suspend fun prepareHumanTurn(record: GameRecord) {

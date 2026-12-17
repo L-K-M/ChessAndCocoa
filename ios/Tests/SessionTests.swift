@@ -54,17 +54,24 @@ enum SessionTests {
             session.hint()
             try await wait { current.state.hint?.level == level }
         }
+        precondition(session.preview(index: 0).first?.board.pieces["e2"] == "P")
+        precondition(session.initial.suggestion != nil && session.initial.previousChoice == nil)
         session.play(uci: "e2e4")
         try await wait { current.state.phase == .humanTurn && current.state.record?.ply == 2 }
         let record = current.state.record!
         precondition(record.decisions.count == 1 && session.review()?.assistedMoves == 1)
         precondition(current.state.moves.first?.white == "e4")
+        precondition(current.state.reading?.changes.count == 2)
+        precondition(current.previousChoice == record.assessments.first?.quality.bestMove.uci)
+        precondition(current.compare(index: 0).last?.board.pieces == current.live?.pieces)
+        precondition(session.preview(index: 0).isEmpty)
         await withCheckedContinuation { done in session.flush { done.resume() } }
         precondition(files.writeGame(id: UUID().uuidString, contents: "{"))
         let restored = GameStore(storage: files).latestUnfinished()
         precondition(restored == record)
         session.takeBack()
         try await wait { current.state.record?.ply == 0 && current.state.record?.abandoned.count == 1 }
+        precondition(session.initial.previousChoice == nil)
         session.play(uci: "d2d4")
         session.doNewGame(side: .black, difficulty: .steady)
         try await wait { current.state.phase == .humanTurn && current.state.record?.ply == 1 }
@@ -86,9 +93,18 @@ enum SessionTests {
             try await wait { current.state.record?.gameId == id }
         }
         try await loadPosition("6k1/pp3ppp/8/3p4/4P3/8/PP3PPP/6K1 w - - 0 1")
+        precondition(current.live?.attackers["e4"]?.contains("d5") == true)
+        precondition(session.captureReplies(origin: "e4")["d5"] == nil)
         session.play(uci: "a2a3")
         try await wait { current.state.phase == .humanTurn && current.state.record?.ply == 2 }
         let live = current.state.record!
+        precondition(current.previousChoice == "f2f3")
+        precondition(current.state.comparison?.playedSan == "a3")
+        let actual = current.compare(index: 0)
+        let hypothetical = current.compare(index: 1)
+        precondition(actual.first?.board.pieces == hypothetical.first?.board.pieces)
+        precondition(actual.last?.board.pieces == current.live?.pieces)
+        precondition(hypothetical.map { $0.san ?? "" } == ["", "f3", "dxe4", "fxe4"])
         let event = current.state.events.first { $0.ply == 1 }!
         let line = session.evidence(event: event, line: .main)
         let defense = session.evidence(event: event, line: .alternative)
@@ -96,6 +112,9 @@ enum SessionTests {
         precondition(line.last?.board.pieces["e4"] == "p")
         precondition(defense.count == 4 && defense.last?.board.pieces["e4"] == "P")
         precondition(session.initial.state.record == live)
+        await withCheckedContinuation { done in session.flush { done.resume() } }
+        try await loadPosition("6k1/8/8/3p4/8/5P2/4P3/6K1 w - - 0 1")
+        precondition(session.captureReplies(origin: "e2")["e4"]?.contains("fxe4") == true)
         await withCheckedContinuation { done in session.flush { done.resume() } }
         try await loadPosition("8/4P3/8/8/8/8/k7/4K3 w - - 0 1")
         precondition(current.live?.moves.filter { $0.hasPrefix("e7e8") }.count == 4)
