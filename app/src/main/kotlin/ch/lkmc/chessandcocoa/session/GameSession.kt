@@ -20,7 +20,6 @@ import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.data.GameStore
 import ch.lkmc.chessandcocoa.data.PreferencesStore
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +30,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+import kotlin.uuid.Uuid
 
 enum class Phase { NO_GAME, HUMAN_TURN, HINTING, ASSESSING, OPPONENT_THINKING, GAME_OVER }
 
@@ -90,8 +91,8 @@ class GameSession(
     private val store: GameStore,
     private val preferencesStore: PreferencesStore,
     private val scope: CoroutineScope,
-    private val clock: () -> Long = System::currentTimeMillis,
-    private val seeds: () -> Long = { UUID.randomUUID().mostSignificantBits },
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val seeds: () -> Long = { Uuid.random().toLongs { high, _ -> high } },
 ) {
 
     private val _state = MutableStateFlow(SessionState(preferences = preferencesStore.load()))
@@ -104,10 +105,10 @@ class GameSession(
     private var lastSave: Job? = null
 
     /** One writer, first in first out: saves land in revision order. */
-    private val saveDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val saveDispatcher = storageDispatcher.limitedParallelism(1)
 
     init {
-        scope.launch(Dispatchers.IO) {
+        scope.launch(storageDispatcher) {
             val saved = store.latestUnfinished()
             // A game started meanwhile is newer than anything on disk.
             _state.update { it.copy(resumable = if (it.record == null) saved?.let(::summary) else it.resumable) }
@@ -123,15 +124,20 @@ class GameSession(
             SideChoice.BLACK -> Side.BLACK
             SideChoice.RANDOM -> if (seed and 1L == 0L) Side.WHITE else Side.BLACK
         }
-        val record = coach.newGame(UUID.randomUUID().toString(), humanSide, difficulty, seed, clock(), startFen)
+        val record = coach.newGame(Uuid.random().toString(), humanSide, difficulty, seed, clock(), startFen)
         continueGame(commit(record, events = emptyList(), hint = null))
     }
 
     /** Resumes the most recent unfinished game, with its recorded plans intact. */
-    fun resume() {
+    fun resume(onMissing: () -> Unit = {}) {
         cancelWork()
-        scope.launch {
-            val saved = withContext(Dispatchers.IO) { store.latestUnfinished() } ?: return@launch
+        work = scope.launch {
+            val saved = withContext(storageDispatcher) { store.latestUnfinished() }
+            if (saved == null) {
+                _state.update { it.copy(resumable = null) }
+                onMissing()
+                return@launch
+            }
             continueGame(commit(saved, events = saved.events.filter { it.ply >= saved.ply - 1 }, hint = null))
         }
     }

@@ -5,7 +5,7 @@
 
 **Latest release:** v<!-- version -->0.2.2<!-- /version --> · [Download](https://github.com/L-K-M/ChessAndCocoa/releases/latest)
 
-*A cozy chess teaching app for Android.* Play a game. Understand the moves.
+*A cozy chess teaching app for Android and iOS.* Play a game. Understand the moves.
 
 The computer opponent pursues explicit, testable plans: attacking a square only your king defends, winning a weak piece, escorting a passed pawn, or using an open file to reach a pawn. It records each intention before you reply, and after your move tells you how your move affected it: whether you stopped the plan, only delayed it, or let it through. An independent Stockfish analysis judges the quality of every move separately, so stopping a plan never makes a bad move look good.
 
@@ -29,6 +29,10 @@ The computer opponent pursues explicit, testable plans: attacking a square only 
 | ![A goal after e4 e5](docs/screenshots/position.png) | ![What Nf3 and Nc3 accomplish](docs/screenshots/candidate-moves.png) | ![One possible reply to Nc3](docs/screenshots/candidate-reply.png) |
 
 ## Building
+
+For iPhone and iPad, see the [iOS build and test guide](ios/README.md).
+
+### Android
 
 Requirements: JDK 17 or newer, the Android SDK with NDK 28.2 and CMake 3.22 (versions in [`gradle/libs.versions.toml`](gradle/libs.versions.toml)).
 
