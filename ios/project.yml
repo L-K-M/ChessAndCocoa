@@ -7,10 +7,11 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    ARCHS: arm64
     CLANG_CXX_LANGUAGE_STANDARD: c++17
     HEADER_SEARCH_PATHS: "$(SRCROOT)/../third_party/stockfish/src"
-    GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) IS_64BIT NDEBUG USE_POPCNT USE_NEON=8 USE_NEON_DOTPROD ARCH=armv8-dotprod"
-    OTHER_CPLUSPLUSFLAGS: '$(inherited) -O3 -funroll-loops -march=armv8.2-a+dotprod "-Wa,-I,$(SRCROOT)/../build/nnue"'
+    GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) IS_64BIT NDEBUG USE_POPCNT USE_NEON=8 ARCH=armv8"
+    OTHER_CPLUSPLUSFLAGS: '$(inherited) -O3 -funroll-loops "-Wa,-I,$(SRCROOT)/../build/nnue"'
     SWIFT_OBJC_BRIDGING_HEADER: Engine/Bridge.h
     FRAMEWORK_SEARCH_PATHS: "$(inherited) $(CORE_DIR)"
     OTHER_LDFLAGS: "$(inherited) -framework CocoaCore -lc++"
