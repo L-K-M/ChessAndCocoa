@@ -17,6 +17,7 @@ import ch.lkmc.chessandcocoa.coach.decide.DecisionRecord
 import ch.lkmc.chessandcocoa.coach.decide.SelectionBasis
 import ch.lkmc.chessandcocoa.coach.facts.Facts
 import ch.lkmc.chessandcocoa.coach.plan.PlanInstance
+import ch.lkmc.chessandcocoa.coach.tactics.Motif
 import ch.lkmc.chessandcocoa.coach.tactics.Principles
 import ch.lkmc.chessandcocoa.coach.tactics.Reasons
 import ch.lkmc.chessandcocoa.coach.tactics.Replies
@@ -252,7 +253,9 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         val loss = materialLoss(quality) ?: 0
         fun explains(tactic: Tactic?) = tactic?.takeIf {
             val costsMore = maxOf(it.gain - unavoidable, difference) >= PieceType.PAWN.value || loss >= it.gain
-            !it.isMate && costsMore && accountsFor(quality, it) && !fallsAnyway(position, lines.best, victimOf(it), move)
+            !it.isMate && costsMore && accountsFor(quality, it) && !fallsAnyway(position, lines.best, victimOf(it), move) &&
+                // In a race the pawn walks on either way. What a move gives up there is time.
+                !(it.isPawnRun && promotesAnyway(position, lines.best, it))
         }
         explains(answering(lines.played, Tactics::find))?.let { return it }
 
@@ -261,10 +264,15 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
     }
 
     /** Where the piece that [tactic] wins stood at its start. */
-    private fun victimOf(tactic: Tactic): Square {
-        val line = tactic.line.take(tactic.payoff + 1)
-        return line.dropLast(1).foldRight(line.last().to) { earlier, at -> if (earlier.to == at) earlier.from else at }
-    }
+    private fun victimOf(tactic: Tactic): Square = originOf(tactic, tactic.line[tactic.payoff].to)
+
+    /** Where the piece that stands on [square] when [tactic] collects stood at its start. */
+    private fun originOf(tactic: Tactic, square: Square): Square =
+        tactic.line.take(tactic.payoff).foldRight(square) { earlier, at -> if (earlier.to == at) earlier.from else at }
+
+    /** The pawn that [tactic] is about promotes along [other] as well, so that is not what separates the two moves. */
+    private fun promotesAnyway(before: Position, other: List<Move>, tactic: Tactic): Boolean =
+        tactic.motif == Motif.PROMOTION && Tactics.promotes(before, other, originOf(tactic, tactic.line[tactic.payoff].from))
 
     /**
      * The piece on [square] is lost in the best line too, so losing it is no
@@ -277,12 +285,12 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
     /**
      * The engine sees a loss of about this size. A gain with full compensation
      * is not why a move is worse, and neither is a pawn that falls later on
-     * when the move cost a rook.
+     * when the move cost a rook. A piece for a pawn is reason enough for any loss.
      */
     private fun accountsFor(quality: QualityAssessment, tactic: Tactic): Boolean {
         val loss = quality.lossCp ?: return true
         return materialLoss(quality)!! >= minOf(EXPOSED_LOSS_CP, tactic.gain / 2) &&
-            (tactic.isDirect || tactic.gain * MAX_LOSS_RATIO >= minOf(loss, PieceType.QUEEN.value))
+            (tactic.isDirect || tactic.gain >= PIECE_FOR_A_PAWN || tactic.gain * MAX_LOSS_RATIO >= loss)
     }
 
     /** The loss on the scale of piece values. Scores flatten out in a decided game, so a loss there counts double. */
@@ -373,7 +381,8 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         if (allowed != null && target != null && target == position.capturedSquare(lines.played.first())) return null
         val alreadyWon = Tactics.find(position, lines.played)?.gain ?: 0
         if (tactic.gain - alreadyWon < PieceType.PAWN.value || !accountsFor(quality, tactic)) return null
-        val captured = tactic.won.firstOrNull()?.let { Piece(position.sideToMove.opposite, it) }
+        if (promotesAnyway(position, lines.played, tactic)) return null
+        val captured = tactic.won.firstOrNull().takeUnless { tactic.motif == Motif.PROMOTION }?.let { Piece(position.sideToMove.opposite, it) }
         return TacticalFinding.MissedWin(best, quality.bestSan, mate = false, captured = captured, line = tactic.line, tactic = tactic)
     }
 
@@ -417,6 +426,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
 
         /** How much bigger than the material the engine's loss may be before something else must be the reason. */
         private const val MAX_LOSS_RATIO = 4
+        private const val PIECE_FOR_A_PAWN = 200
         private const val SHORT_LINE_PLIES = 6
         const val OVERSIGHT_DROP_CP = 200
         const val MATE_SLACK_MOVES = 3

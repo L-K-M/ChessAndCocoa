@@ -220,6 +220,36 @@ class TacticsTest {
     }
 
     @Test
+    fun aPromotionGivesAPawnForANewPiece() {
+        // White has just taken the queen on a5. The new queen makes up for it, and is traded for the other one later.
+        val start = Position.fromFen("r1b1k1nr/pp4pp/2n1p3/N7/1b3B2/P1pQ4/1P3PPP/R3KB1R b KQkq - 0 14")
+        val even = assertNotNull(Tactics.find(start, line(start, "cxb2+ axb4 bxa1=Q+ Qd1 Qxd1+ Kxd1 Nxa5 bxa5"), owed = PieceType.QUEEN))
+        assertEquals(listOf(PieceType.ROOK) to listOf(PieceType.BISHOP), even.won to even.paid)
+
+        // The queens and a pair of rooks come off first, and the new queen costs the rook on d2. The pin decides, not the promotion at the end.
+        val taken = Position.fromFen("r3q1k1/P4pp1/5bp1/1Q1p4/3P1P2/6P1/3r1B1P/1R5K w - - 0 36")
+        val pin = assertNotNull(Tactics.find(taken, line(taken, "Qxe8+ Rxe8 Rb8 Rxb8 axb8=Q+ Kh7 Bg1"), owed = PieceType.ROOK))
+        assertEquals(Motif.PIN, pin.motif)
+        assertEquals(listOf(PieceType.QUEEN) to listOf(PieceType.ROOK, PieceType.PAWN), pin.won to pin.paid)
+
+        // Nothing makes up for this one.
+        val fork = find("8/5P1R/2pk1r2/3p4/8/3K4/8/8 w - - 7 67", "Rh6 Rxh6 f8=Q+ Kc7 Qxh6 d4 Qg7+")
+        assertEquals(Motif.FORK, fork.motif)
+        assertEquals(listOf(PieceType.QUEEN) to listOf(PieceType.PAWN), fork.won to fork.paid)
+    }
+
+    @Test
+    fun aPawnThatOnlyHasToWalkIsEasyToFollow() {
+        val run = find("8/6K1/8/p4k1P/1pp5/8/PP6/8 b - - 1 39", "c3 Kf8 c2 Ke8 c1=Q Kd8 Kg5")
+        assertEquals(Motif.PROMOTION, run.motif)
+        assertEquals(4, run.payoff)
+
+        // With a move of the king in between, there is more to see than a pawn that walks.
+        val start = Position.fromFen("8/6K1/8/p4k1P/1pp5/8/PP6/8 b - - 1 39")
+        assertNull(Tactics.find(start, line(start, "Kg5 Kf8 c3 Ke8 c2 Kd8 c1=Q Kd7 Kxh5")))
+    }
+
+    @Test
     fun namesAgreeWithTheThemesOnLabelledPuzzles() {
         val named = puzzles().mapNotNull { (start, line, themes) -> Tactics.find(start, line)?.let { it to themes } }
         assertTrue(named.size >= 180, "only ${named.size} puzzles were explained")

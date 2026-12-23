@@ -314,7 +314,8 @@ class ExplanationTest {
             "r3kb1r/pp4pp/2P2p1n/8/Q7/P2q1N2/3P1PPP/Bb2KB1R b kq - 2 14",
             played = "Bc2 cxb7+ Bxa4 bxa8=Q+ Kf7 Bxd3", at = -232, best = "Qe4+ Qxe4+ Bxe4 cxb7 Bxb7 Bb5+", bestAt = 638,
         ).reads(
-            "That lets me play cxb7+: moving the pawn uncovers a check from my queen on a4, and your rook on a8 falls next. That wins me a rook and a pawn.",
+            // The pawn on b7 only pays for the one that replaces the queen.
+            "That lets me play cxb7+: moving the pawn uncovers a check from my queen on a4, and your rook on a8 falls next. That wins me a rook.",
             "Discovered attack", Habit.EXPECT_THE_REPLY,
         )
         explain(
@@ -324,6 +325,79 @@ class ExplanationTest {
             "That lets me play b2 Ba2 and then b1=Q+: my pawn becomes a queen, and even if you take it I win a bishop for a pawn.",
             "Promotion", Habit.EXPECT_THE_REPLY,
         )
+    }
+
+    @Test
+    fun aPieceForAPawnIsReasonEnoughForABigLoss() {
+        // The engine sees more than eight pawns, and a knight for a pawn is how it starts.
+        val told = explain(
+            "3r1rk1/p4p1p/1p4pq/2pp4/8/2N3R1/PPP2Q1P/3K2R1 w - - 0 29",
+            played = "Re3 d4 Rd3 dxc3 bxc3 Qg7 Kd2 Rxd3+ cxd3 Qh6+ Kc2 Re8", at = -613,
+            best = "Rg5 f6 Rf5 Rfe8 Rxf6 d4 Nb1 c4 Qf4 Qxf4 Rxf4 Re3", bestAt = 229,
+        )
+        told.reads(
+            "That lets me play d4: my pawn attacks your rook on e3 and your knight on c3 at once. That wins me a knight for a pawn. " +
+                "Moving your rook to e3 made this possible. Rg5 would have moved your rook out of danger.",
+            "Fork", Habit.EXPECT_THE_REPLY,
+        )
+    }
+
+    @Test
+    fun havingToTakeBackIsNoFreeMove() {
+        // The bishop pins the knight on c6 until it has to take back on e2.
+        val told = explain(
+            "r3k2r/pb3ppp/2n1p3/bBp4q/8/2P2N2/PP2QPPP/R1B2RK1 w kq - 5 14",
+            played = "Ne5 Qxe2 Bxe2 Nxe5 Bf4 Bc7 Rad1 Ke7 Rd2 Rhd8 Rfd1 f6", at = -544,
+            best = "Qe4 Rc8 Ne5 Qf5 Qxf5 exf5 Bf4 O-O Nd7 Rfe8 Nxc5 Ba8", bestAt = 403,
+        )
+        assertTrue(told.event.brief.startsWith("That lets me win a knight: Qxe2 Bxe2 Nxe5."), told.event.brief)
+    }
+
+    @Test
+    fun aNewQueenIsPartOfWhatIsWon() {
+        val told = explain(
+            "8/5P1R/2p2r2/2kp4/8/3K4/8/8 b - - 6 66",
+            played = "Kd6 Rh6 Rxh6 f8=Q+ Kc7 Qxh6 d4 Qg7+ Kc8 Qg8+ Kc7 Qf7+", at = -678, best = "Rf5 Ke3 Kb5 Kd3 Ka4 Rh4+ Ka5 Rh7 Kb5 Rg7", bestAt = 72,
+        )
+        assertTrue(
+            told.event.brief.startsWith("That lets me play Rh6 Rxh6 and then f8=Q+: my queen attacks your king and your rook on h6 at once. That wins me a new queen for a pawn."),
+            told.event.brief,
+        )
+    }
+
+    @Test
+    fun aPromotionThatOnlyOneMoveSurvivesIsStillTheReason() {
+        // After Nf5 the pawn promotes too, but the new queen has to give itself up to stop the mate.
+        val told = explain(
+            "8/Pb2rp1k/1R1n3p/6pK/8/5P2/2P3PP/8 b - - 0 33",
+            played = "Nc8 Rxb7 Rxb7 a8=Q Rb4 g3 Ne7 Qf8 Ng8 Qxf7+ Kh8 Qc7", at = -574,
+            best = "Nf5 Rxb7 Rxb7 a8=Q Rb4 Qe4 Rxe4 fxe4 Ne3 h4 gxh4 Kxh4", bestAt = 611,
+        )
+        assertTrue(told.event.brief.startsWith("That lets me play Rxb7 Rxb7 and then a8=Q: my pawn gets through and becomes a queen."), told.event.brief)
+    }
+
+    @Test
+    fun aPawnThatCannotBeCaughtIsNamed() {
+        val short = explain(
+            "8/7K/8/p4k1P/1pp5/8/PP6/8 w - - 0 39",
+            played = "Kg7 c3 Kf8 c2 Ke8 c1=Q Kd8 Kg5 b3 Qc3", at = -890,
+            best = "h6 c3 bxc3 bxc3 Kg8 c2 h7 c1=Q h8=Q Qc4+ Kh7 Qh4+", bestAt = -21,
+        )
+        assertEquals("That lets my pawn on c4 promote: c3 Kf8 c2 Ke8 c1=Q.", short.event.brief)
+        assertEquals("Promotion", short.event.title)
+
+        val long = explain(
+            "8/5p2/8/8/8/1K2k3/1P6/8 w - - 1 42",
+            played = "Kc4 f5 Kd5 f4 Kc4 f3 Kc5 f2 b4 f1=Q b5 Qf8+", at = -644, best = "Kc2 f5 b4 f4 Kd1 f3 Ke1 Kd4 Kf1 f2 Kxf2 Kc4", bestAt = 0,
+        )
+        assertEquals("That lets my pawn on f7 promote in 5 moves, starting with f5.", long.event.brief)
+
+        // Here it promotes after the best move too. What a5 costs is a move in the race.
+        val race = explain(
+            "8/pp6/8/8/4P3/1k1K4/8/8 b - - 0 48",
+            played = "a5 e5 a4 e6 Kb4 e7 a3 e8=Q a2 Qe1+", at = -655, best = "Kb4 Kd4 a5 e5 a4 e6 a3 e7 a2 e8=Q a1=Q+ Kd5", bestAt = 556,
+        )
+        assertTrue(race.claims.none { it is Claim.AllowsTactic }, race.event.brief)
     }
 
     @Test
@@ -392,7 +466,7 @@ class ExplanationTest {
             played = "Rxg6 Qxh4+ Kg1 Qxh7 Rf6 Kxe7", at = -868, best = "Nf6+ Kf7 e8=Q+ Kg7 Qe7+ Kh6 Qf8#", bestAt = null, bestMateIn = 4,
             passed = "Qxh4+ Kg1 Qxh7 a4 bxa4 Re3",
         )
-        mate.reads("You had checkmate in 4: Nf6+ Kf7 e8=Q+ Kg7 Qe7+ Kh6 Qf8#.", "Checkmate", Habit.FOLLOW_THE_KING)
+        mate.reads("You had checkmate in 4, starting with Nf6+.", "Checkmate", Habit.FOLLOW_THE_KING)
         assertTrue(mate.event.expanded.single().startsWith("You took a pawn, but that still lets me play Qxh4+: my queen attacks"), "${mate.event.expanded}")
     }
 
@@ -571,6 +645,16 @@ class ExplanationTest {
             brief(
                 "1q1r4/2p1kppp/2Q1pn2/2P5/5B2/8/P1P2PPP/3R2K1 w - - 1 22",
                 played = "Rxd8 Qb1+ Bc1 Qxc1+ Rd1 Qxd1#", at = null, mateIn = -3, best = "Re1 Nd5 Bg5+ Nf6 h3 h6", bestAt = 114,
+            ),
+        )
+        // The bishop that comes to guard e8 is the one that stood there.
+        assertEquals(
+            "That still allows a forced checkmate in 3: Rxe8+ Rxe8 Qf7+ Kxh8 Qxe8#. At the end your king is shut in on the back rank by its own pieces. " +
+                "I was already threatening this. Bd7 would have guarded e8.",
+            brief(
+                "r3b1kN/p5pp/2n1R3/q2pP3/8/5Q2/P2bB1PP/2B2K2 b - - 0 24",
+                played = "Bxc1 Rxe8+ Rxe8 Qf7+ Kxh8 Qxe8#", at = null, mateIn = -3, best = "Bd7 Qf7+ Kxh8 Rf6 Qd8 Rxc6", bestAt = 361,
+                passed = "Rxe8+ Rxe8 Qf7+ Kxh8 Qxe8#",
             ),
         )
         // The pawn on e3 stood between the bishop and c1. Nothing guarded that square before.

@@ -246,7 +246,7 @@ object Renderer {
     fun moveLabel(fullmoveNumber: Int, whiteMoved: Boolean, san: String): String =
         if (whiteMoved) "$fullmoveNumber. $san" else "$fullmoveNumber... $san"
 
-    private const val READABLE_PLIES = 5
+    internal const val READABLE_PLIES = 5
 
     private fun pawns(cp: Int): String {
         val tenths = (cp + 5) / 10

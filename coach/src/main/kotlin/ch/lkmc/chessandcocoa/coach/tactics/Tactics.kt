@@ -74,7 +74,10 @@ data class Tactic(
     val targets: List<Square>,
     val via: Square? = null,
     val owed: PieceType? = null,
-    /** Pieces taken and given up, with equal ones cancelled. Empty for mate, or when the line ends mid-exchange. */
+    /**
+     * Pieces taken and given up, with equal ones cancelled. A promotion gives
+     * a pawn for a new piece. Empty for mate, or when the line ends mid-exchange.
+     */
     val won: List<PieceType> = emptyList(),
     val paid: List<PieceType> = emptyList(),
     /** Material gained, in [PieceType.value] units; 0 for mate. */
@@ -83,6 +86,11 @@ data class Tactic(
     /** The capture or mate works at once, with no threat to set up. */
     val isDirect: Boolean get() = payoff == 0
     val isNamed: Boolean get() = motif != Motif.COMBINATION
+
+    /** Every move up to the promotion is a step of the same pawn. */
+    val isPawnRun: Boolean get() = motif == Motif.PROMOTION &&
+        line.take(payoff + 1).filterIndexed { ply, _ -> ply % 2 == 0 }.zipWithNext().all { (step, next) -> step.to == next.from }
+
     val isMate: Boolean get() = motif in MATES
 
     private companion object {
@@ -139,8 +147,27 @@ object Tactics {
         return false
     }
 
-    /** A name says enough about a longer line. Without one the reader has to play through every move. */
-    private fun canBeFollowed(tactic: Tactic) =
+    /** Whether the pawn on [square] promotes somewhere along [line] and the new piece is still there at the end. */
+    fun promotes(start: Position, line: List<Move>, square: Square): Boolean {
+        var position = start
+        var at = square
+        var isPromoted = false
+        line.forEach { move ->
+            if (!position.isLegal(move) || position.capturedSquare(move) == at) return false
+            if (move.from == at) {
+                at = move.to
+                isPromoted = isPromoted || move.promotion != null
+            }
+            position = position.play(move)
+        }
+        return isPromoted
+    }
+
+    /**
+     * A name says enough about a longer line. Without one the reader has to
+     * play through every move. A pawn that only walks is easy to follow.
+     */
+    private fun canBeFollowed(tactic: Tactic) = tactic.isPawnRun ||
         tactic.key <= MAX_KEY && (tactic.isNamed || tactic.payoff <= MAX_KEY && tactic.line.size <= MAX_UNNAMED_PLIES)
 
     private fun gain(whole: Walk, enough: Int): Tactic? {
@@ -182,8 +209,10 @@ object Tactics {
         fun tactic(motif: Motif, key: Int, attacker: Square, targets: List<Square>, via: Square? = null) =
             Tactic(motif, walk.moves, key, payoff, attacker, targets, via, walk.owed, won, paid, walk.settled(walk.moves.size))
 
-        if (capture.promotion != null && (won.isEmpty() || !position.isCapture(capture))) {
-            return tactic(Motif.PROMOTION, payoff, capture.from, listOf(capture.to))
+        capture.promotion?.let { new ->
+            val promotion = tactic(Motif.PROMOTION, payoff, capture.from, listOf(capture.to))
+            val taken = if (walk.lasts(payoff)) won - new else won
+            if (!position.isCapture(capture) || taken.isEmpty() && canBeFollowed(promotion)) return promotion
         }
         if (payoff == 0) return direct(position, capture, victim).let { tactic(it.motif, 0, it.attacker, it.targets, it.via) }
 
@@ -200,7 +229,10 @@ object Tactics {
     /** The owner let the piece go with a free move: before that move, nothing threatened to win it. */
     private fun givenAway(walk: Walk, payoff: Int): Boolean {
         val threatened = walk.positions[payoff - 1]
-        if (walk.moves[payoff].to == walk.moves[payoff - 1].to || pressed(threatened)) return false
+        val reply = walk.moves[payoff - 1]
+        // Taking back is no free move.
+        val takesBack = reply.to == walk.moves[payoff - 2].to && walk.collects(payoff - 2)
+        if (walk.moves[payoff].to == reply.to || takesBack || pressed(threatened)) return false
         return threatened.passTurn()?.let { it.isLegal(walk.moves[payoff]) && it.see(walk.moves[payoff]) > 0 } != true
     }
 
@@ -470,25 +502,27 @@ private class Walk(val moves: List<Move>, val positions: List<Position>, val owe
 
     fun collects(ply: Int): Boolean = positions[ply].isCapture(moves[ply]) || moves[ply].promotion != null
 
-    /** Pieces taken and given up, cancelling equals; a knight and a bishop count as equal. */
+    /**
+     * Pieces taken and given up, cancelling equals; a knight and a bishop count
+     * as equal. A promotion gives a pawn for a new piece, as long as that one lasts.
+     */
     fun haul(): Pair<List<PieceType>, List<PieceType>> {
         if (pending(moves.size)) return emptyList<PieceType>() to emptyList()
-        fun lost(side: Side) = PieceType.entries.flatMap { type ->
-            val count = positions.first().squaresOf(side, type).size - positions.last().squaresOf(side, type).size
-            List(maxOf(0, count)) { type }
-        }.sortedByDescending { it.value }.toMutableList()
+        val added = moves.indices.filter { it % 2 == 0 && moves[it].promotion != null && lasts(it) }.mapNotNull { moves[it].promotion }
+        fun lost(side: Side, added: List<PieceType> = emptyList()) = PieceType.entries.flatMap { type ->
+            val before = positions.first().squaresOf(side, type).size + added.count { it == type }
+            List(maxOf(0, before - positions.last().squaresOf(side, type).size)) { type }
+        }
 
-        val won = lost(striker.opposite)
-        val paid = (lost(striker) + listOfNotNull(owed)).sortedByDescending { it.value }.toMutableList()
-        // A pawn that became another piece was not given up, as long as that piece lasts.
-        moves.indices.filter { it % 2 == 0 && moves[it].promotion != null && lasts(it) }.forEach { _ -> paid.remove(PieceType.PAWN) }
+        val won = (lost(striker.opposite) + added).sortedByDescending { it.value }.toMutableList()
+        val paid = (lost(striker, added) + listOfNotNull(owed)).sortedByDescending { it.value }.toMutableList()
         won.toList().forEach { type -> if (paid.remove(type)) won.remove(type) }
         won.toList().forEach { type -> paid.firstOrNull { it.value == type.value }?.let { paid.remove(it); won.remove(type) } }
         return won to paid
     }
 
     /** The piece moved at [ply] is still on the board at the end. */
-    private fun lasts(ply: Int): Boolean {
+    fun lasts(ply: Int): Boolean {
         var at = moves[ply].to
         for (later in ply + 1..moves.lastIndex) {
             if (positions[later].capturedSquare(moves[later]) == at) return false
