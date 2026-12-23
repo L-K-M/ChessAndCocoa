@@ -23,6 +23,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -779,9 +780,8 @@ class ScreensTest {
         session.updatePreferences(session.state.value.preferences.copy(disclosure = DisclosureSetting.WITH_MOVE))
         session.newGame(SideChoice.BLACK, Difficulty.STEADY, startFen = INTENT_FEN)
         show(appearance, fontScale) { GameScreen(session, navigation()) }
-        compose.waitUntil(TIMEOUT) { session.state.value.phase == Phase.HUMAN_TURN }
-        compose.waitForIdle()
-        compose.onNodeWithText("My idea").assertIsDisplayed()
+        // The session answers from another thread, so its state can be ready before the screen is.
+        compose.waitUntil(TIMEOUT) { compose.onNodeWithText("My idea").isDisplayed() }
         val corner = compose.onNodeWithContentDescription("h8, black rook").getBoundsInRoot()
         val toolbar = compose.onNodeWithText("Hint").getBoundsInRoot()
         assertTrue(corner.bottom <= toolbar.top || corner.right <= toolbar.left, "the board overlaps the toolbar")
