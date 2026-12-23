@@ -54,7 +54,9 @@ xcrun devicectl device process launch --device "$DEVICE" "$BUNDLE_ID"
 - `App` contains the SwiftUI views, app lifecycle and Foundation adapters.
   The Swift board displays the moves and defenders from the shared session.
 - `assets.sh` generates the asset catalog from the Android ceramic sprites,
-  hero image, original vector pieces and icon. Both fonts, the GPL and
-  third-party notices ship in the app.
+  hero image, original vector pieces and icon. It takes the text font with
+  all its weights from `media-sources/fonts`, because bold text needs more
+  than the regular one. Both fonts, the GPL and third-party notices ship in
+  the app.
 - `project.yml` is the XcodeGen source. Run `ios/build.sh` to regenerate the
   project, build the static framework and pass its location to xcodebuild.

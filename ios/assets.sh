@@ -1,6 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Generate the catalog from the same production images used by Android.
+# Generate the catalog from the same production images used by Android, and
+# take the text font with all its weights: bold needs more than one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 catalog=ios/build/Assets.xcassets
@@ -17,6 +18,7 @@ cat > "$catalog/Paper.colorset/Contents.json" <<JSON
 {"idiom":"universal","appearances":[{"appearance":"luminosity","value":"dark"}],"color":{"color-space":"srgb","components":{"red":"0x17","green":"0x11","blue":"0x0E","alpha":"1.0"}}}
 ]}
 JSON
+cp "media-sources/fonts/AtkinsonHyperlegibleNext[wght].ttf" ios/build/atkinson.ttf
 for source in app/src/main/res/drawable-nodpi/*.webp media-sources/pieces/*.svg; do
     name=$(basename "$source")
     dir="$catalog/${name%.*}.imageset"
