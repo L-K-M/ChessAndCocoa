@@ -14,10 +14,27 @@ import ch.lkmc.chessandcocoa.coach.plan.PassedPawnTemplate
 
 /** A short annotation, with SAN as the subject. No claim about why anybody chose the move. */
 internal fun Renderer.effect(effect: MoveEffect): String = with(effect) {
-    fun unit(square: Square) = "${name(after.pieceAt(square)?.type)} on $square"
     if (after.isCheckmate()) return "gives checkmate"
     if (after.isStalemate()) return "leaves no legal move and draws by stalemate"
-    val action = when {
+    val action = action(this) ?: return furtherEffect(this) ?: "moves the ${name(piece)} from ${move.from} to ${move.to}"
+    if (checkers.isEmpty()) action else "$action and ${check(this)}"
+}
+
+/** What sets a better move apart, or null when all it does is stand elsewhere. */
+internal fun Renderer.benefit(effect: MoveEffect): String? = with(effect) {
+    // Every legal move gets the king out of check.
+    val stepsAway = before.isCheck() && piece == PieceType.KING && captured == null
+    when {
+        after.isCheckmate() -> effect(this)
+        stepsAway || action(this) == null -> furtherEffect(this)
+        captured != null && checkers.isEmpty() && (newPin != null || attacksPiece) -> "${effect(this)} and ${furtherEffect(this)}"
+        else -> effect(this)
+    }
+}
+
+/** What the move itself is, when that comes before anything it changes around it. */
+private fun Renderer.action(effect: MoveEffect): String? = with(effect) {
+    when {
         before.isCastling(move) -> "castles and brings the rook to ${if (move.to.file == 6) "f" else "d"}${move.to.rank + 1}"
         move.promotion != null -> "promotes the pawn to a ${name(piece)}"
         captured != null -> "takes the ${name(captured)} on ${before.capturedSquare(move)}" +
@@ -25,13 +42,19 @@ internal fun Renderer.effect(effect: MoveEffect): String = with(effect) {
         before.isCheck() -> if (piece == PieceType.KING) "moves the king out of check" else "blocks the check on ${move.to}"
         else -> null
     }
-    if (checkers.isNotEmpty()) {
-        val check = if (checkers.size > 1) "gives double check" else "gives check with the ${unit(checkers.first())}"
-        return listOfNotNull(action, check).joinToString(" and ")
-    }
-    if (action != null) return action
+}
 
+private fun Renderer.check(effect: MoveEffect): String = with(effect) {
+    if (checkers.size > 1) "gives double check" else "gives check with the ${name(after.pieceAt(checkers.first())?.type)} on ${checkers.first()}"
+}
+
+/** What the move changes for other pieces, or for its own reach; null for a move that only goes somewhere. */
+internal fun Renderer.furtherEffect(effect: MoveEffect): String? = with(effect) {
+    fun unit(square: Square) = "${name(after.pieceAt(square)?.type)} on $square"
+    if (checkers.isNotEmpty()) return check(this)
     newPin?.let { (target, from) -> return "pins the ${unit(target)} to the king with the ${unit(from)}" }
+    if (offersTrade) return "offers to trade ${name(piece)}s"
+    if (pushesPassedPawn && !attacksPiece) return "pushes the passed pawn toward promotion"
     attacks.firstOrNull()?.let { (from, target) ->
         if (from != move.to) return "opens an attack by the ${unit(from)} on the ${unit(target)}"
         val second = attacks.drop(1).firstOrNull { it.first == from }?.second
@@ -39,18 +62,16 @@ internal fun Renderer.effect(effect: MoveEffect): String = with(effect) {
     }
     guards?.let { return "defends the attacked ${unit(it)}" }
     freedBishop?.let { return "opens a diagonal for the bishop on $it" + (center.firstOrNull()?.let { sq -> " and covers $sq" } ?: "") }
-    val home = if (side == Side.WHITE) 0 else 7
-    val develops = piece in listOf(PieceType.KNIGHT, PieceType.BISHOP) && move.from.rank == home && move.to.rank != home
     val control = center.takeIf { it.isNotEmpty() }?.joinToString(" and ")
     if (develops) return "brings the ${name(piece)} off the back rank" + (control?.let { " and covers $it" } ?: "")
     if (control != null) return "adds control of $control in the center"
+    closedBishop?.let { return "closes the diagonal of the bishop on $it" }
     if (piece == PieceType.ROOK && after.pieces().none { (sq, p) -> sq.file == move.to.file && p.type == PieceType.PAWN }) {
         return "puts the rook on the open ${move.to.name.first()}-file"
     }
     val targets = after.attackedSquares(move.to).filter { after.pieceAt(it) == null && move.to in Facts.effectiveAttackers(after, it, side) }
     val gained = targets.firstOrNull { it !in before.attackedSquares(move.from) && it != move.from }
-    if (gained != null) return "brings $gained under the ${name(piece)}’s control"
-    return "moves the ${name(piece)} from ${move.from} to ${move.to}"
+    if (gained != null && piece != PieceType.KING) "brings $gained under the ${name(piece)}’s control" else null
 }
 
 internal fun Renderer.annotate(change: MoveEffect, san: String): String {

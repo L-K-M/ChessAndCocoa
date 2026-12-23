@@ -48,5 +48,10 @@ object ScoreMath {
         is Score.Mate -> if (score.moves > 0) MATE_CP else -MATE_CP
     }
 
+    /** The game is won, or lost, after either move; small differences then matter less. */
+    fun isDecided(best: Score, played: Score): Boolean =
+        minOf(clampedCp(best), clampedCp(played)) >= DECIDED_CP || maxOf(clampedCp(best), clampedCp(played)) <= -DECIDED_CP
+
+    const val DECIDED_CP = 400
     private const val MATE_CP = 10_000
 }

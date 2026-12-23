@@ -20,6 +20,10 @@ import java.util.concurrent.ConcurrentLinkedQueue
  *                [--plies P] [--out FILE] [--stockfish PATH]
  */
 fun main(args: Array<String>) {
+    when (args.firstOrNull()) {
+        "explain" -> return explain(args.drop(1))
+        "motifs" -> return motifs(File(args[1]))
+    }
     val options = Options.parse(args)
     val stockfish = File(options.stockfish)
     require(stockfish.canExecute()) { "Stockfish not found at ${stockfish.path}; run scripts/build-stockfish-host.sh" }

@@ -26,6 +26,10 @@ data class MoveComparison(
     val choice: Move get() = (alternative ?: played).line.moves.first()
     val playedSan get() = played.line.sans.first()
     val choiceSan get() = (alternative ?: played).line.sans.first()
+
+    /** A note on the same, weaker move already names both moves, so it can offer the comparison itself. */
+    fun belongsTo(event: TeachingEvent): Boolean =
+        alternative != null && !similarScores && event.ply == played.line.fromPly + 1
 }
 
 internal fun example(game: Game, moves: List<String>): MoveExample? {

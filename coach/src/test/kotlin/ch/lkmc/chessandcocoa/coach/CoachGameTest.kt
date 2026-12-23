@@ -124,7 +124,8 @@ class CoachGameTest {
             val restored = json.decodeFromString(GameRecord.serializer(), json.encodeToString(GameRecord.serializer(), record))
             val review = coach.review(restored)
             assertEquals(1, review.humanMoves)
-            assertEquals(Renderer.render(quality), review.moments.single().text)
+            val text = review.moments.single().text
+            assertTrue(Renderer.render(quality, leading = false) in text && "recapture" !in text, text)
         }
     }
 

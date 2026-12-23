@@ -39,7 +39,7 @@ object PassedPawnTemplate : PlanTemplate {
     override fun bind(game: Game, owner: Side): List<PlanTarget> {
         val position = game.current
         return position.squaresOf(owner, PieceType.PAWN)
-            .filter { relativeRank(it, owner) >= MIN_RELATIVE_RANK && isPassed(position, it, owner) }
+            .filter { relativeRank(it, owner) >= MIN_RELATIVE_RANK && Facts.isPassedPawn(position, it, owner) }
             .sortedWith(compareByDescending<Square> { relativeRank(it, owner) }.thenBy { it.index })
             .take(1)
             .map { PlanTarget(it, game.pieceIdAt(it), PieceType.PAWN) }
@@ -57,7 +57,7 @@ object PassedPawnTemplate : PlanTemplate {
         val stillPawn = position.pieceAt(square)?.type == PieceType.PAWN
         return listOf(
             DependencyState(DependencyKind.TARGET_PRESENT, holds = true, pieces = listOf(square)),
-            DependencyState(DependencyKind.PAWN_PASSED, holds = !stillPawn || isPassed(position, square, plan.owner), pieces = listOf(square)),
+            DependencyState(DependencyKind.PAWN_PASSED, holds = !stillPawn || Facts.isPassedPawn(position, square, plan.owner), pieces = listOf(square)),
         )
     }
 
@@ -118,11 +118,6 @@ object PassedPawnTemplate : PlanTemplate {
     }
 
     /** No enemy pawn in front of it on its own or an adjacent file. */
-    private fun isPassed(position: Position, pawn: Square, owner: Side): Boolean =
-        position.squaresOf(owner.opposite, PieceType.PAWN).none { enemy ->
-            kotlin.math.abs(enemy.file - pawn.file) <= 1 && relativeRank(enemy, owner) > relativeRank(pawn, owner)
-        }
-
     private fun relativeRank(square: Square, owner: Side): Int = if (owner == Side.WHITE) square.rank else LAST_RANK - square.rank
 
     private fun stopSquare(pawn: Square, owner: Side): Square? = pawn.offset(0, if (owner == Side.WHITE) 1 else -1)

@@ -72,6 +72,16 @@ object Facts {
         return KING_STEPS.mapNotNull { (df, dr) -> king.offset(df, dr) }
     }
 
+    /** The side to move cannot take the piece on [square] without losing by it. */
+    fun staysOn(position: Position, square: Square): Boolean =
+        position.legalMoves().none { position.capturedSquare(it) == square && position.see(it) >= 0 }
+
+    /** No enemy pawn stands in front of the pawn on [pawn], or beside its path. */
+    fun isPassedPawn(position: Position, pawn: Square, owner: Side): Boolean =
+        position.squaresOf(owner.opposite, PieceType.PAWN).none { enemy ->
+            kotlin.math.abs(enemy.file - pawn.file) <= 1 && if (owner == Side.WHITE) enemy.rank > pawn.rank else enemy.rank < pawn.rank
+        }
+
     fun pieceValue(piece: Piece?): Int = piece?.type?.value ?: 0
 
     fun isMinorOrMore(piece: Piece?): Boolean = pieceValue(piece) >= PieceType.KNIGHT.value

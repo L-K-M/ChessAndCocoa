@@ -25,7 +25,7 @@ data class EpisodeSummary(
 )
 
 @Serializable
-data class ReviewMoment(val ply: Int, val san: String, val text: String, val tone: Tone, val label: String)
+data class ReviewMoment(val ply: Int, val san: String, val text: String, val tone: Tone, val label: String, val title: String? = null)
 
 /** The short post-game review (Section 4.1): a few plan episodes and key moments, spoilers allowed. */
 @Serializable
@@ -63,7 +63,7 @@ object Reviews {
             val event = TeachingPolicy.select(claims, reviewPreferences, "review-${assessment.ply}", assessment.ply + 1, record.revision, label)
                 ?: return@mapNotNull null
             if (TeachingPolicy.priority(event.claims.first()) < MOMENT_PRIORITY) return@mapNotNull null
-            assessment.ply to ReviewMoment(assessment.ply, assessment.san, event.brief, event.tone, label)
+            assessment.ply to ReviewMoment(assessment.ply, assessment.san, event.brief, event.tone, label, event.title)
         }
             .sortedByDescending { (_, moment) -> if (moment.tone == Tone.SERIOUS) 1 else 0 }
             .take(MAX_MOMENTS)

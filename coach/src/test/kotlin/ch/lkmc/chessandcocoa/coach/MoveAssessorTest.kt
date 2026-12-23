@@ -31,6 +31,18 @@ class MoveAssessorTest {
     }
 
     @Test
+    fun aDistantMateIsNoBlunderOnceTheGameIsDecided() {
+        // Down a queen already, a mate in seven gives the player nothing to act on. A mate in two does.
+        assertEquals(QualityCategory.INACCURACY, MoveAssessor.categorize(Score.Centipawns(-950), Score.Mate(-7)))
+        assertEquals(QualityCategory.BLUNDER, MoveAssessor.categorize(Score.Centipawns(-950), Score.Mate(-2)))
+        assertEquals(QualityCategory.BLUNDER, MoveAssessor.categorize(Score.Centipawns(-100), Score.Mate(-7)))
+        // The same goes for a mate missed by a player who is winning anyway.
+        assertEquals(QualityCategory.INACCURACY, MoveAssessor.categorize(Score.Mate(7), Score.Centipawns(950)))
+        assertEquals(QualityCategory.MISTAKE, MoveAssessor.categorize(Score.Mate(2), Score.Centipawns(950)))
+        assertEquals(QualityCategory.BLUNDER, MoveAssessor.categorize(Score.Mate(7), Score.Centipawns(100)))
+    }
+
+    @Test
     fun aPieceThatWasAlreadyHangingIsNotBlamedOnTheMove() = runBlocking {
         // The knight on d5 is already attacked by the c6 pawn and undefended; a3 ignores it.
         val parent = Game.new("6k1/pp3ppp/2p5/3N4/8/8/PP3PPP/6K1 w - - 0 1")
@@ -40,7 +52,8 @@ class MoveAssessorTest {
 
         val claims = ClaimVerifier.verified(ClaimBuilder.forHumanMove(parent, assessment, null, null, emptyList()), parent.play(move))
         val exposed = claims.filterIsInstance<Claim.ExposesPiece>().single()
-        assertEquals("Your knight on d5 was already in danger, and this move didn’t save it. That gave me the capture cxd5.", Renderer.render(exposed))
+        val text = Renderer.render(exposed)
+        assertTrue(text.startsWith("Your knight on d5 was already in danger, and this move didn’t save it. Nothing guards it, so I can take it with cxd5."), text)
     }
 
     @Test

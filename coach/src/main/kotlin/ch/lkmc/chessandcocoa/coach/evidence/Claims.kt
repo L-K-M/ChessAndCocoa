@@ -12,6 +12,11 @@ import ch.lkmc.chessandcocoa.coach.assess.QualityCategory
 import ch.lkmc.chessandcocoa.coach.plan.PlanFamily
 import ch.lkmc.chessandcocoa.coach.plan.Subgoal
 import ch.lkmc.chessandcocoa.coach.plan.TransitionReason
+import ch.lkmc.chessandcocoa.coach.tactics.Cause
+import ch.lkmc.chessandcocoa.coach.tactics.Principle
+import ch.lkmc.chessandcocoa.coach.tactics.Reason
+import ch.lkmc.chessandcocoa.coach.tactics.Reply
+import ch.lkmc.chessandcocoa.coach.tactics.Tactic
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -85,8 +90,11 @@ sealed interface Claim {
         val supporters: List<Pair<Square, PieceType>>,
         override val marks: List<MarkedSquare>,
         override val continuation: Continuation,
+        val reason: Reason? = null,
+        /** Analysis: no move would have prevented it. */
+        val unavoidable: Boolean = false,
     ) : Claim {
-        override val certainty get() = Certainty.RULE_VERIFIED
+        override val certainty get() = if (unavoidable) Certainty.ANALYSIS_SUPPORTED else Certainty.RULE_VERIFIED
         override val disclosure get() = Disclosure.NOW
     }
 
@@ -96,6 +104,7 @@ sealed interface Claim {
         val mateIn: Int,
         override val marks: List<MarkedSquare>,
         override val continuation: Continuation,
+        val reason: Reason? = null,
     ) : Claim {
         override val certainty get() = Certainty.ANALYSIS_SUPPORTED
         override val disclosure get() = Disclosure.NOW
@@ -114,6 +123,31 @@ sealed interface Claim {
         val alreadyExposed: Boolean = false,
         /** An alternative that permits a sound recapture if the opponent tries the same capture. */
         val defense: Continuation? = null,
+        val reason: Reason? = null,
+    ) : Claim {
+        override val certainty get() = Certainty.ANALYSIS_SUPPORTED
+        override val disclosure get() = Disclosure.NOW
+    }
+
+    /** The opponent's best reply makes a threat that wins material. [continuation] plays it out. */
+    @Serializable
+    @SerialName("allows_tactic")
+    data class AllowsTactic(
+        val reason: Reason,
+        override val marks: List<MarkedSquare>,
+        override val continuation: Continuation,
+    ) : Claim {
+        override val certainty get() = Certainty.ANALYSIS_SUPPORTED
+        override val disclosure get() = Disclosure.NOW
+    }
+
+    /** The human's move makes a threat that wins material. */
+    @Serializable
+    @SerialName("plays_tactic")
+    data class PlaysTactic(
+        val tactic: Tactic,
+        override val marks: List<MarkedSquare>,
+        override val continuation: Continuation,
     ) : Claim {
         override val certainty get() = Certainty.ANALYSIS_SUPPORTED
         override val disclosure get() = Disclosure.NOW
@@ -127,6 +161,9 @@ sealed interface Claim {
         val captured: PieceType?,
         override val marks: List<MarkedSquare>,
         override val continuation: Continuation,
+        val tactic: Tactic? = null,
+        /** The move would only have recaptured. */
+        val takesBack: Boolean = false,
     ) : Claim {
         override val certainty get() = Certainty.ANALYSIS_SUPPORTED
         override val disclosure get() = Disclosure.NOW
@@ -165,9 +202,42 @@ sealed interface Claim {
         val lossCp: Int?,
         override val marks: List<MarkedSquare>,
         override val continuation: Continuation?,
+        /** The game was won, or lost, either way. */
+        val decided: Boolean = false,
     ) : Claim {
         override val certainty get() = Certainty.ANALYSIS_SUPPORTED
         override val disclosure get() = Disclosure.NOW
+    }
+
+    /** What the opponent's best reply to a weaker move achieves, short of winning something. */
+    @Serializable
+    @SerialName("strong_reply")
+    data class StrongReply(
+        val reply: Reply,
+        override val marks: List<MarkedSquare>,
+        override val continuation: Continuation,
+        /** What the played move did for the piece the reply attacks. */
+        val cause: Cause? = null,
+        /** The reply recaptures what the played move captured with. */
+        val takesBack: Boolean = false,
+    ) : Claim {
+        override val certainty get() = Certainty.ANALYSIS_SUPPORTED
+        override val disclosure get() = Disclosure.NOW
+    }
+
+    /** A board fact that separates the played move from [better]; not claimed to be the whole difference. */
+    @Serializable
+    @SerialName("principle_missed")
+    data class PrincipleMissed(
+        val principle: Principle,
+        val better: Move,
+        /** The pieces that show it: knights and bishops still at home, or the doubled pawns. */
+        val pieces: List<Pair<Square, PieceType>> = emptyList(),
+        override val marks: List<MarkedSquare> = emptyList(),
+    ) : Claim {
+        override val certainty get() = Certainty.HEURISTIC
+        override val disclosure get() = Disclosure.NOW
+        override val continuation: Continuation? get() = null
     }
 
     /** The opponent's intention as recorded before the human moved (R2). */
