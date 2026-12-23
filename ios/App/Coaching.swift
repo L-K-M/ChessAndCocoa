@@ -140,18 +140,13 @@ struct CoachPanel: View {
 
         if let first = state.events.first {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    // The name of the idea would give away what "Hide" is meant to hide.
-                    MoveHeading(label: first.moveLabel, title: hidden ? nil : first.title, tone: first.tone)
-                    Spacer()
-                    Button(hidden ? "Show" : "Hide", systemImage: hidden ? "eye" : "eye.slash") { hidden.toggle() }
-                        .frame(minHeight: 44).fixedSize()
+                ViewThatFits(in: .horizontal) {
+                    HStack { heading(first); Spacer(); hideButton }
+                    VStack(alignment: .leading, spacing: 4) { heading(first); hideButton }
                 }
-                if !hidden {
-                    ForEach(state.events, id: \.id) { event in
-                        if event.id != first.id { MoveHeading(label: event.moveLabel, title: event.title, tone: event.tone) }
-                        note(event)
-                    }
+                ForEach(state.events, id: \.id) { event in
+                    if event.id != first.id { heading(event) }
+                    if !hidden { note(event) }
                 }
             }.padding(.horizontal, 14).padding(.vertical, 8)
                 .background(Color.surface, in: .rect(cornerRadius: 16))
@@ -167,10 +162,23 @@ struct CoachPanel: View {
         }
     }
 
+    /// The name of the idea would give away what "Hide" is meant to hide.
+    private func heading(_ event: TeachingEvent) -> some View {
+        MoveHeading(label: event.moveLabel, title: hidden ? nil : event.title, tone: event.tone)
+    }
+
+    private var hideButton: some View {
+        Button(hidden ? "Show" : "Hide", systemImage: hidden ? "eye" : "eye.slash") { hidden.toggle() }
+            .frame(minHeight: 44).fixedSize()
+    }
+
     @ViewBuilder private func note(_ event: TeachingEvent) -> some View {
         let explains = !event.expanded.isEmpty || event.evidence != nil || !event.marks.isEmpty
         if explains {
-            Button { show(event) } label: { Text(event.brief).multilineTextAlignment(.leading) }.buttonStyle(.plain)
+            Button { show(event) } label: {
+                Text(event.brief).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityHint("Show Me Why")
         } else {
             Text(event.brief)
         }
