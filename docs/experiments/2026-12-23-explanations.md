@@ -28,13 +28,15 @@ A reason is concrete when it names what was won, lost or missed, or what the mov
 | No note, because the game was already decided | 34 | 22 |
 | Concrete reason among the notes shown | 78% | 67% |
 
-On the new moves the rest of the notes name my best answer and what it does (30) or only the stronger move and what it does (4).
+On the new moves the rest of the notes name my best answer and what it does (30) or only the stronger move (4).
 
 Good moves get fewer comments than before: 30 of 175 on the new moves, down from 48. Praise for completing an ordinary trade is gone.
 
 ## Are the notes true?
 
-A separate script, written with python-chess and its own exchange counting, read every sentence of both transcripts and tested it on the board: who guards what, which piece can be taken, what a line wins, whose piece is meant. It confirmed 937 of 938 sentences. The remaining one is right, but the script does not count a queen that is lost and won back by promotion.
+A separate script, written with python-chess and its own exchange counting, read every sentence of both transcripts and tested it on the board: who guards what, which piece can be taken, what a line wins, whose piece is meant. It confirmed 901 of 902 sentences. The remaining one is right, but the script does not count a queen that is lost and won back by promotion.
+
+A true sentence can still be a poor reason. An earlier version of these notes praised the stronger move for things the played move did as well, for attacks on guarded pieces, or for nothing but a check. The script found this in 59 of 938 sentences. Now it finds none: whatever the coach says about a stronger move is something the played move lacks.
 
 The names of the ideas were compared with the themes of 1,680 rated puzzles from the [Lichess puzzle database](https://database.lichess.org/#puzzles) (CC0). A sample of 196 of them is part of `TacticsTest`.
 

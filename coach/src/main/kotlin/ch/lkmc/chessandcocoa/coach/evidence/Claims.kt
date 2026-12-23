@@ -204,6 +204,8 @@ sealed interface Claim {
         override val continuation: Continuation?,
         /** The game was won, or lost, either way. */
         val decided: Boolean = false,
+        /** To say only what the better move does and this one does not; older saves did not record it. */
+        val played: Move? = null,
     ) : Claim {
         override val certainty get() = Certainty.ANALYSIS_SUPPORTED
         override val disclosure get() = Disclosure.NOW

@@ -34,6 +34,13 @@ internal class MoveEffect(val before: Position, val move: Move) {
             .mapNotNull { (target, _) -> newSources(target).firstOrNull()?.let { it to target } }
     }
 
+    /** The [attacks] that could win something: on a piece worth more than the attacker, or on one that nothing guards. */
+    val threats by lazy {
+        attacks.filter { (from, target) ->
+            Facts.pieceValue(after.pieceAt(target)) > Facts.pieceValue(after.pieceAt(from)) || Facts.defenders(after, target).isEmpty()
+        }
+    }
+
     val guards by lazy {
         after.pieces(side).entries.filter { it.key != move.to && it.value.type != PieceType.KING }
             .sortedByDescending { it.value.type.value }
@@ -68,6 +75,10 @@ internal class MoveEffect(val before: Position, val move: Move) {
     val pushesPassedPawn: Boolean
         get() = piece == PieceType.PAWN && Facts.isPassedPawn(after, move.to, side) &&
             (if (side == Side.WHITE) move.to.rank else 7 - move.to.rank) >= PASSED_PAWN_RANK
+
+    /** A rook stands on a file without pawns. */
+    val opensFile: Boolean
+        get() = piece == PieceType.ROOK && after.pieces().none { (square, unit) -> square.file == move.to.file && unit.type == PieceType.PAWN }
 
     /** A guarded pawn now stands in the way of an enemy bishop. */
     val closedBishop by lazy {

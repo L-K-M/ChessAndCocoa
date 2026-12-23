@@ -49,7 +49,7 @@ enum class Habit {
             is Claim.StrongReply -> when (claim.cause?.kind) {
                 CauseKind.WALKED_INTO -> CHECK_THE_SQUARE
                 CauseKind.LEFT_GUARD -> ASK_WHAT_IT_GUARDS
-                else -> of(claim.reply.effect)
+                else -> of(claim.reply.effect) ?: EXPECT_THE_REPLY.takeIf { claim.continuation.sans.first().endsWith("+") }
             }
             is Claim.PrincipleMissed -> when (claim.principle) {
                 Principle.LEAVES_PIECES_HOME -> BRING_PIECES_OUT

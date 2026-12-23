@@ -79,7 +79,7 @@ A grade alone teaches little. For a weaker move the assessor therefore looks for
 2. **What let it happen.** [`Reasons`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/tactics/Reasons.kt) compares the board before and after the move: the threat was already there, the piece stepped into it, a guard left, a line opened, a guard or an escape square was blocked, or the capture cost too much. It then says what the better move does about it. The same comparison explains a strong reply: the moved piece may have been guarding the square the reply lands on.
 3. **What the best reply achieves**, when nothing falls at once: [`Replies`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/tactics/Replies.kt) recognises a mate threat, a gain of time, a pin, lost castling, doubled pawns and trades that help the side ahead. A few opening and pawn principles come last.
 
-When none of this applies, the coach names the stronger move and its visible effect, and claims no more. In a game that is won or lost either way it says nothing unless something concrete was lost or missed: a small difference in the engine's score, or a mate more than three moves off, is no lesson there.
+When none of this applies, the coach names the stronger move and, if there is one, an effect on the board that the played move lacks. A plain check or an attack on a well-guarded piece is not offered as a reason. In a game that is won or lost either way it says nothing unless something concrete was lost or missed: a small difference in the engine's score, or a mate more than three moves off, is no lesson there.
 
 On the concept's fixture (Section 13.2) this gives the required results: `3...Nf6` allows `Qxf7#` with the bishop on c4 named as support; `3...g6` delays the plan, not prevents it; `3...Qh4` stops the mate in one but is neither "prevents" nor a good move ([`ScholarFixtureTest`](../coach/src/test/kotlin/ch/lkmc/chessandcocoa/coach/ScholarFixtureTest.kt)).
 
@@ -137,7 +137,7 @@ The [Gentle strength reduction](experiments/2026-10-16-gentle-calibration.md) th
 
 Letting Gentle [test two plans per decision](experiments/2026-10-18-gentle-two-plans.md) raised plan moves from 5.0% to 6.3% of its decisions and dropped specificity below target, so it still tests one.
 
-[Reasons instead of grades](experiments/2026-12-23-explanations.md) measured feedback on real moves by players rated below 1300. On 300 moves that were not used to write the rules, the share of weak moves with a concrete reason rose from 22% to 55%, and 67% among the notes shown. An independent script confirmed 937 of 938 sentences on the board. Whether players learn more from them is untested.
+[Reasons instead of grades](experiments/2026-12-23-explanations.md) measured feedback on real moves by players rated below 1300. On 300 moves that were not used to write the rules, the share of weak moves with a concrete reason rose from 22% to 55%, and 67% among the notes shown. An independent script confirmed 901 of 902 sentences on the board. Whether players learn more from them is untested.
 
 ## 6. Requirement traceability
 

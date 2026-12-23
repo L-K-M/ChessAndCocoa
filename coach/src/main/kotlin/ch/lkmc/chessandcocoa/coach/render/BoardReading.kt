@@ -23,15 +23,24 @@ internal fun Renderer.effect(effect: MoveEffect, coach: Side): String = with(eff
     if (checkers.isEmpty()) action else "$action and ${check(this, coach)}"
 }
 
-/** What sets a better move apart, or null when all it does is stand elsewhere. */
-internal fun Renderer.benefit(effect: MoveEffect, coach: Side): String? = with(effect) {
+/**
+ * What sets a better move apart from the [played] one, or null when nothing
+ * on the board does. A plain check is no reason by itself, and neither is an
+ * attack that threatens nothing or anything that the played move did as well.
+ */
+internal fun Renderer.benefit(effect: MoveEffect, coach: Side, played: MoveEffect?): String? = with(effect) {
+    if (after.isCheckmate()) return effect(this, coach)
     // Every legal move gets the king out of check.
     val stepsAway = before.isCheck() && piece == PieceType.KING && captured == null
+    val action = action(this, coach)?.takeUnless { stepsAway || it == played?.let { other -> action(other, coach) } }
+    // Queens and rooks look at the center from anywhere, which decides little.
+    val foothold = center.takeIf { checkers.isEmpty() && (piece == PieceType.PAWN || piece == PieceType.KNIGHT || piece == PieceType.BISHOP) }
+    val change = change(this, coach, threats, foothold.orEmpty(), played)
     when {
-        after.isCheckmate() -> effect(this, coach)
-        stepsAway || action(this, coach) == null -> furtherEffect(this, coach)
-        captured != null && checkers.isEmpty() && (newPin != null || attacksPiece) -> "${effect(this, coach)} and ${furtherEffect(this, coach)}"
-        else -> effect(this, coach)
+        action == null && (checkers.isEmpty() || change == null && checkers == listOf(move.to)) -> change
+        checkers.isNotEmpty() -> listOfNotNull(action ?: change, check(this, coach)).joinToString(" and ")
+        change != null && captured != null && (newPin != null || attacksPiece) -> "$action and $change"
+        else -> action
     }
 }
 
@@ -61,29 +70,42 @@ private fun owner(side: Side, coach: Side) = if (side == coach) "my" else "your"
 private fun Renderer.unit(position: Position, square: Square, coach: Side): String =
     position.pieceAt(square)?.let { "${owner(it.side, coach)} ${name(it.type)} on $square" } ?: square.name
 
-/** What the move changes for other pieces, or for its own reach; null for a move that only goes somewhere. */
-internal fun Renderer.furtherEffect(effect: MoveEffect, coach: Side): String? = with(effect) {
+/** The most telling change, counting only these [attacks] and [center] squares, and nothing that [played] brings about too. */
+private fun Renderer.change(
+    effect: MoveEffect,
+    coach: Side,
+    attacks: List<Pair<Square, Square>>,
+    center: List<Square>,
+    played: MoveEffect?,
+): String? = with(effect) {
     fun unit(square: Square) = unit(after, square, coach)
-    if (checkers.isNotEmpty()) return check(this, coach)
-    newPin?.let { (target, from) ->
+    newPin?.takeIf { it.key != played?.newPin?.key }?.let { (target, from) ->
         return "pins ${unit(target)} to ${owner(side.opposite, coach)} king" + if (from == move.to) "" else " with ${unit(from)}"
     }
-    if (offersTrade) return "offers to trade ${name(piece)}s"
-    if (pushesPassedPawn && !attacksPiece) return "pushes the passed pawn toward promotion"
-    attacks.firstOrNull()?.let { (from, target) ->
+    if (offersTrade && played?.offersTrade != true) return "offers to trade ${name(piece)}s"
+    if (pushesPassedPawn && !attacksPiece && played?.pushesPassedPawn != true) return "pushes the passed pawn toward promotion"
+    val own = attacks.filter { (_, target) -> played == null || played.attacks.none { it.second == target } }
+    own.firstOrNull()?.let { (from, target) ->
         if (from != move.to) return "opens an attack by ${unit(from)} on ${unit(target)}"
-        val second = attacks.drop(1).firstOrNull { it.first == from }?.second
+        val second = own.drop(1).firstOrNull { it.first == from }?.second
         return "attacks ${unit(target)}" + (second?.let { " and ${unit(it)}" } ?: "")
     }
-    guards?.let { return "defends ${owner(side, coach)} attacked ${name(after.pieceAt(it)?.type)} on $it" }
-    freedBishop?.let { return "opens a diagonal for ${unit(it)}" + (center.firstOrNull()?.let { sq -> " and covers $sq" } ?: "") }
-    val control = center.takeIf { it.isNotEmpty() }?.joinToString(" and ")
-    if (develops) return "brings the ${name(piece)} off the back rank" + (control?.let { " and covers $it" } ?: "")
+    guards?.takeIf { it != played?.guards }?.let { return "defends ${owner(side, coach)} attacked ${name(after.pieceAt(it)?.type)} on $it" }
+    val gained = center.filter { played == null || it !in played.center }
+    freedBishop?.takeIf { it != played?.freedBishop }
+        ?.let { return "opens a diagonal for ${unit(it)}" + (gained.firstOrNull()?.let { sq -> " and covers $sq" } ?: "") }
+    val control = gained.takeIf { it.isNotEmpty() }?.joinToString(" and ")
+    if (develops && played?.develops != true) return "brings the ${name(piece)} off the back rank" + (control?.let { " and covers $it" } ?: "")
     if (control != null) return "adds control of $control in the center"
-    closedBishop?.let { return "closes the diagonal of ${unit(it)}" }
-    if (piece == PieceType.ROOK && after.pieces().none { (sq, p) -> sq.file == move.to.file && p.type == PieceType.PAWN }) {
-        return "puts the rook on the open ${move.to.name.first()}-file"
-    }
+    closedBishop?.takeIf { it != played?.closedBishop }?.let { return "closes the diagonal of ${unit(it)}" }
+    if (opensFile && !(played?.opensFile == true && played.move.to.file == move.to.file)) return "puts the rook on the open ${move.to.name.first()}-file"
+    null
+}
+
+/** What the move changes for other pieces, or for its own reach; null for a move that only goes somewhere. */
+internal fun Renderer.furtherEffect(effect: MoveEffect, coach: Side): String? = with(effect) {
+    if (checkers.isNotEmpty()) return check(this, coach)
+    change(this, coach, attacks, center, played = null)?.let { return it }
     val targets = after.attackedSquares(move.to).filter { after.pieceAt(it) == null && move.to in Facts.effectiveAttackers(after, it, side) }
     val gained = targets.firstOrNull { it !in before.attackedSquares(move.from) && it != move.from }
     if (gained != null && piece != PieceType.KING) "brings $gained under the ${name(piece)}’s control" else null

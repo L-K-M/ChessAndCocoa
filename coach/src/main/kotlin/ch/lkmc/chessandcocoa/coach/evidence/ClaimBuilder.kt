@@ -52,6 +52,7 @@ object ClaimBuilder {
             marks = listOf(MarkedSquare(assessment.quality.bestMove.from, SquareRole.MOVED), MarkedSquare(assessment.quality.bestMove.to, SquareRole.MOVED)),
             continuation = continuation(parent, listOf(assessment.quality.bestMove)),
             decided = assessment.quality.isDecided,
+            played = assessment.move,
         )
 
         assessment.reply?.let { reply ->

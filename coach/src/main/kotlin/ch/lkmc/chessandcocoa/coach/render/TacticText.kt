@@ -66,10 +66,10 @@ internal fun Renderer.advice(habit: Habit): String = when (habit) {
     Habit.WATCH_THE_LINES -> "Before a piece leaves a line, see what that line would open up."
     Habit.KEEP_GUARDS_CONNECTED -> "Before you place a piece, check whether it gets between another piece and what that piece guards."
     Habit.KEEP_AN_ESCAPE -> "Keep a free square for your king, and for any piece that is under attack."
-    Habit.EXPECT_THE_REPLY -> "Before you settle on a move, look at every check and capture I could play next."
+    Habit.EXPECT_THE_REPLY -> "Before you settle on a move, look at every check, capture and threat I could answer with."
     Habit.FIND_LOOSE_PIECES -> "Each turn, look for pieces of mine that nothing guards."
     Habit.LOOK_AT_FORCING_MOVES -> "Look at each of your checks and captures before you choose a quieter move."
-    Habit.FOLLOW_THE_KING -> "When you can give check, look at every square my king could go to."
+    Habit.FOLLOW_THE_KING -> "When my king has few squares left, look for a move that takes away the last ones."
     Habit.BRING_PIECES_OUT -> "In the opening, use each move to bring out another piece or to castle."
     Habit.SETTLE_THE_KING -> "Keep castling possible until your king is safe."
     Habit.KEEP_PAWNS_TOGETHER -> "Before you capture with a pawn, see which file it lands on. Pawns side by side can guard each other."
@@ -131,6 +131,7 @@ private fun Renderer.replyEffect(claim: Claim.StrongReply, lead: String, justMov
         ReplyEffect.PLAIN -> {
             val change = ClaimVerifier.effect(before, line.moves.first()) ?: return "$lead."
             val coach = before.sideToMove
+            if (captured == null && change.checkers.isNotEmpty()) return "$lead, and you would have to deal with the check first."
             if (captured == null) return "$lead. It ${effect(change, coach)}."
             val further = furtherEffect(change, coach)?.takeIf { change.changesMore && change.stays }
             if (further != null) "$lead, which $further." else "$lead."

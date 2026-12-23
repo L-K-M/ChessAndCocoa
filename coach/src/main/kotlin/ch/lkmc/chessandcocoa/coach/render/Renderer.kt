@@ -171,7 +171,8 @@ object Renderer {
         val comparison = claim.continuation?.takeIf { claim.category != QualityCategory.BEST }?.let { line ->
             val move = line.moves.singleOrNull() ?: return@let null
             val before = Position.fromFen(line.startFen)
-            val benefit = ClaimVerifier.effect(before, move)?.let { benefit(it, coach = before.sideToMove.opposite) } ?: return@let null
+            val played = claim.played?.let { ClaimVerifier.effect(before, it) }
+            val benefit = ClaimVerifier.effect(before, move)?.let { benefit(it, coach = before.sideToMove.opposite, played) } ?: return@let null
             if (before.san(move) == claim.bestSan) " It $benefit." else null
         }.orEmpty()
         return when (claim.category) {

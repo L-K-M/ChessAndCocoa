@@ -78,6 +78,52 @@ class ExplanationTest {
     }
 
     @Test
+    fun theStrongerMoveGetsNoCreditForWhatThePlayedOneDidToo() {
+        // Queen and rook both take the bishop and pin the pawn.
+        val sameCapture = explain(
+            "rn2k2r/ppp2ppp/5n2/3q4/4p3/3P3P/PPP1bPPK/RNBQR3 w kq - 0 12",
+            played = "Rxe2 O-O", at = -2, best = "Qxe2 Nc6 dxe4 Qe6 f3 O-O-O", bestAt = 201,
+        )
+        assertTrue(sameCapture.event.brief.endsWith(" Qxe2 was clearly stronger."), sameCapture.event.brief)
+
+        // Both squares bring the bishop out. Only one of them reaches e5.
+        val sameBishop = explain(
+            "2k1r2r/pp1n1Npp/8/1Bbp1b2/8/8/PP3PPP/R1B1R1K1 w - - 1 16",
+            played = "Bd2 Rxe1+", at = 13, best = "Bf4 Rxe1+ Rxe1 Rf8 Nd6+ Bxd6", bestAt = 325,
+        )
+        assertTrue(sameBishop.event.brief.endsWith(" Bf4 was much stronger. It adds control of e5 in the center."), sameBishop.event.brief)
+
+        // Both take on a3. What is left of the difference, a look at a guarded pawn, threatens nothing.
+        val sameSquare = explain(
+            "rn1qk1nr/ppp2ppp/4p3/3p1b2/3P4/bQP5/PP2PPPP/R1B1KBNR w KQkq - 0 5",
+            played = "bxa3 Nd7 Bf4 Ngf6 e3 O-O", at = -94, best = "Qxa3 Nd7 Bf4 Ngf6 e3 c5", bestAt = 30,
+        )
+        assertTrue(sameSquare.event.brief.endsWith(" Qxa3 was clearly stronger."), sameSquare.event.brief)
+    }
+
+    @Test
+    fun aCheckIsNotAReasonByItself() {
+        val guards = explain(
+            "r2q1k2/pp3r2/2pp4/7Q/1P3P1b/6N1/PB5P/1R2KB1R b K - 0 20",
+            played = "Rxf4 Qh6+ Ke8 Qxf4 Bg5 Qe4+", at = -1006, best = "Qe7+ Kd1 Rh7 Qf5+ Rf7 Qg6", bestAt = -817,
+        )
+        assertEquals(listOf("Qe7+ was stronger. It defends your attacked rook on f7 and gives check."), guards.event.expanded)
+        val bare = explain(
+            "2k3r1/ppp2p1p/2n1bBp1/b1P1P3/5NqP/4K3/4B1P1/7R b - - 4 31",
+            played = "g5 Bxg4 gxf4+ Kxf4 Bxg4 Kg3", at = 880, best = "Bd2+ Kxd2 Qxf4+ Kd1 Bb3+ Ke1", bestAt = 1304,
+        )
+        assertEquals(listOf("Bd2+ was stronger."), bare.event.expanded)
+
+        // What a check does is take the choice away.
+        val reply = explain(
+            "rr6/2kbqp1p/p7/Bp2p1PP/2P1P3/3B4/8/3QKR2 b - - 0 31",
+            played = "Kc6 Rf6+", at = 175, best = "Kb7 Qa1 Rc8 Qb2 Ra7 cxb5", bestAt = 282,
+        )
+        assertEquals("I could answer Rf6+, and you would have to deal with the check first. Kb7 was stronger.", reply.event.brief)
+        assertEquals(Habit.EXPECT_THE_REPLY, reply.event.habit)
+    }
+
+    @Test
     fun aThreatThatWasMissedIsToldApartFromOneTheMoveMade() {
         explain(
             "rn1qk2r/pbp2pbp/1p1ppnp1/8/1P1P1P2/P1P1P1P1/7P/RNBQKBNR w KQkq - 1 8",
@@ -281,7 +327,7 @@ class ExplanationTest {
         reply(
             "rnbqk1nr/pppp1ppp/8/2b5/4Pp2/5N2/PPPP2PP/RNBQKB1R w KQkq - 0 4",
             "Ne5 Qh4+ g3 fxg3 Qg4 g2+", -673, "d4 Bb6 Bxf4 Nf6 e5 Nd5", 136, ReplyEffect.PLAIN,
-            "I could answer Qh4+. It gives check. Your knight was guarding h4 until it moved.", Habit.ASK_WHAT_IT_GUARDS,
+            "I could answer Qh4+, and you would have to deal with the check first. Your knight was guarding h4 until it moved.", Habit.ASK_WHAT_IT_GUARDS,
         )
         reply(
             "rn2k1nr/ppp3bp/3p4/5bp1/5p2/1PN5/PBPPN1PP/R3KB1R w KQkq - 2 10",
