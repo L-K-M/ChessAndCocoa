@@ -174,7 +174,7 @@ object ClaimVerifier {
         val owed = reason.tactic.owed
         return holds(reason.tactic, start, game) && reason.played == game.moves[start.fromPly - 1] &&
             (owed == null || owed == reason.taken) &&
-            reason == Reasons.of(before, reason.played, reason.remedy?.move, reason.tactic)
+            reason == Reasons.of(before, reason.played, reason.remedy?.move, reason.tactic, reason.threat)
     }
 
     /** Both branches must concern the same victim; legal moves exclude pinned, impossible recaptures. */

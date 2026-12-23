@@ -24,6 +24,8 @@ import kotlinx.serialization.Serializable
 data class AnalystBudgets(
     /** Root analysis of the human's decision: quality of the played move. */
     val assessNodes: Long = 250_000,
+    /** Whether what the opponent has now was a threat before the move too. */
+    val threatNodes: Long = 100_000,
     /** Plan-policy searches, live and in probes alike (policy identity). */
     val policyNodes: Long = 50_000,
     /** The opponent-reply search inside a plan probe. */

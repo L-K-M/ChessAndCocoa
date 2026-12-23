@@ -35,11 +35,12 @@ internal fun Renderer.benefit(effect: MoveEffect, coach: Side, played: MoveEffec
     val action = action(this, coach)?.takeUnless { stepsAway || it == played?.let { other -> action(other, coach) } }
     // Queens and rooks look at the center from anywhere, which decides little.
     val foothold = center.takeIf { checkers.isEmpty() && (piece == PieceType.PAWN || piece == PieceType.KNIGHT || piece == PieceType.BISHOP) }
-    val change = change(this, coach, threats, foothold.orEmpty(), played)
+    val mate = mateThreat?.takeIf { it != played?.mateThreat }?.let { "threatens checkmate on $it" }
+    val change = mate ?: change(this, coach, threats, foothold.orEmpty(), played)
     when {
         action == null && (checkers.isEmpty() || change == null && checkers == listOf(move.to)) -> change
         checkers.isNotEmpty() -> listOfNotNull(action ?: change, check(this, coach)).joinToString(" and ")
-        change != null && captured != null && (newPin != null || attacksPiece) -> "$action and $change"
+        change != null && (mate != null || captured != null && (newPin != null || attacksPiece)) -> "$action and $change"
         else -> action
     }
 }
@@ -86,11 +87,14 @@ private fun Renderer.change(
     if (pushesPassedPawn && !attacksPiece && played?.pushesPassedPawn != true) return "pushes the passed pawn toward promotion"
     val own = attacks.filter { (_, target) -> played == null || played.attacks.none { it.second == target } }
     own.firstOrNull()?.let { (from, target) ->
+        if (from == unpinned) return "unpins ${unit(from)}, which now attacks ${unit(target)}"
         if (from != move.to) return "opens an attack by ${unit(from)} on ${unit(target)}"
         val second = own.drop(1).firstOrNull { it.first == from }?.second
         return "attacks ${unit(target)}" + (second?.let { " and ${unit(it)}" } ?: "")
     }
-    guards?.takeIf { it != played?.guards }?.let { return "defends ${owner(side, coach)} attacked ${name(after.pieceAt(it)?.type)} on $it" }
+    guards.firstOrNull { played == null || it !in played.guards }
+        ?.let { return "defends ${owner(side, coach)} attacked ${name(after.pieceAt(it)?.type)} on $it" }
+    unpinned?.takeIf { it != played?.unpinned }?.let { return "unpins ${unit(it)}" }
     val gained = center.filter { played == null || it !in played.center }
     freedBishop?.takeIf { it != played?.freedBishop }
         ?.let { return "opens a diagonal for ${unit(it)}" + (gained.firstOrNull()?.let { sq -> " and covers $sq" } ?: "") }
@@ -249,7 +253,7 @@ internal fun Renderer.idea(change: MoveEffect): String = with(change) {
         after.isCheck() -> "Can you give check and force a reply?"
         newPin != null -> "Can you pin a piece to my king?"
         attacks.isNotEmpty() -> "Can you put pressure on my ${name(after.pieceAt(attacks.first().second)?.type)} on ${attacks.first().second}?"
-        guards != null -> "Can you add a defender to $guards?"
+        guards.isNotEmpty() -> "Can you add a defender to ${guards.first()}?"
         freedBishop != null -> "Can you open a diagonal for your bishop on $freedBishop?"
         center.isNotEmpty() -> "How could it control ${center.first()}?"
         else -> "Compare its destinations. Which would let me give check or win material?"

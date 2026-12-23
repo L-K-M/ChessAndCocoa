@@ -43,6 +43,13 @@ class TacticsTest {
     }
 
     @Test
+    fun aPinOnAGuardedPieceWinsNothingYet() {
+        // The king guards the knight. The rook only takes it because the pawns decide the game.
+        val start = Position.fromFen("4R3/8/8/1P6/6n1/5pk1/P7/6K1 w - - 0 61")
+        assertNull(Tactics.find(start, line(start, "Rg8 f2+ Kf1 Kf4 Rxg4+ Ke5 Kxf2 Kd6")))
+    }
+
+    @Test
     fun aSkewerTakesWhatStandsBehind() {
         val skewer = find("4q3/8/8/4k3/8/8/8/R5K1 w - - 0 1", "Re1+ Kd6 Rxe8")
         assertEquals(Motif.SKEWER, skewer.motif)
@@ -93,6 +100,13 @@ class TacticsTest {
     }
 
     @Test
+    fun aKingDoesNotTrapAGuardedPiece() {
+        // The knight has no safe square, but the king could not take it until the bishop left the diagonal for no reason.
+        val start = Position.fromFen("6k1/6b1/8/8/8/8/P6P/nK6 w - - 0 1")
+        assertNull(Tactics.find(start, line(start, "h3 Bf8 Kxa1")))
+    }
+
+    @Test
     fun aTrapCountsFromTheMoveThatClosesIt() {
         val trapped = find("rn2k1n1/p2q2p1/1pp2pNr/b2p3p/3P1Qb1/2PBP3/PP1B1PPP/R3K1NR w KQq - 4 12", "h3 Be6 b4 Bf7 Qg3 c5 bxa5")
         assertEquals(Motif.TRAPPED_PIECE to 2, trapped.motif to trapped.key)
@@ -104,6 +118,14 @@ class TacticsTest {
         val driven = find("6k1/5ppp/8/4n3/8/2P2p2/3P1P2/3Q2K1 w - - 0 1", "d4 Nc6 Qxf3")
         assertEquals(Motif.DEFLECTION to Square.parse("e5"), driven.motif to driven.via)
         assertEquals("f3", driven.targets.first().name)
+    }
+
+    @Test
+    fun aGuardWithAnotherWayToGuardIsNotDrivenOff() {
+        // After ...Nd4 the queen could go to d3 and still guard e4. What wins the pawn is the first move, which hits both.
+        val fork = find("r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/P7/1PPP1PPP/RNB1KBNR b KQkq - 0 3", "Nf6 Qe2 Nd4 Qd1 Nxe4 d3 Nf6")
+        assertEquals(Motif.FORK to 0, fork.motif to fork.key)
+        assertEquals(listOf("h5", "e4"), fork.targets.map { it.name })
     }
 
     @Test
@@ -137,10 +159,20 @@ class TacticsTest {
     }
 
     @Test
+    fun aCheckLeavesNoTimeToSaveTheOtherPiece() {
+        // The queen has plenty of squares. It falls because the king has to answer the rook first.
+        val check = find("2r5/3Q1p1k/4b1p1/p6p/8/P4B2/1P2nPPP/2R2K2 b - - 2 29", "Rxc1+ Kxe2 Bxd7")
+        assertEquals(Motif.CHECK_FIRST, check.motif)
+        assertEquals("e6" to listOf("d7"), check.attacker.name to check.targets.map { it.name })
+    }
+
+    @Test
     fun aSingleCaptureSaysWhyItPays() {
         assertEquals(Motif.HANGING, find("6k1/8/8/3n4/8/8/8/3R2K1 w - - 0 1", "Rxd5").motif)
         assertEquals(Motif.OUTNUMBERED, find("3r2k1/8/8/3n4/8/8/3R4/3R2K1 w - - 0 1", "Rxd5 Rxd5 Rxd5").motif)
         assertEquals(Motif.PINNED_GUARD, find("4k3/8/4p3/3n4/8/1B6/8/4R1K1 w - - 0 1", "Bxd5").motif)
+        // As many guards as attackers: the trades pay, but nobody was outnumbered.
+        assertEquals(Motif.COMBINATION, find("6k1/8/8/8/7q/6RP/4n2K/4Q3 b - - 0 1", "Qxg3+ Qxg3 Nxg3 Kxg3").motif)
         val cheaper = find("6k1/5p2/4p3/3n4/4P3/8/8/6K1 w - - 0 1", "exd5 exd5")
         assertEquals(Motif.CHEAPER_ATTACKER, cheaper.motif)
         assertEquals(listOf(PieceType.KNIGHT) to listOf(PieceType.PAWN), cheaper.won to cheaper.paid)

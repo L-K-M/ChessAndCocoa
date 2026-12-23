@@ -137,7 +137,7 @@ object Renderer {
 
     private fun allowsMate(claim: Claim.AllowsMate): String {
         if (claim.unavoidable) return "I have checkmate next with ${claim.mateSan}. No move here would have prevented a checkmate."
-        val base = "That allows checkmate: ${claim.mateSan}."
+        val base = "That ${still(claim.reason)}allows checkmate: ${claim.mateSan}."
         val support = claim.supporters.firstOrNull() ?: return base
         return "$base My ${name(claim.matingPiece.type)} would be protected by my ${name(support.second)} on ${support.first}."
     }
@@ -146,7 +146,7 @@ object Renderer {
     private fun forcedMate(claim: Claim.AllowsForcedMate): String {
         val sans = claim.continuation.sans
         val line = if (sans.size <= READABLE_PLIES) ": ${sans.joinToString(" ")}" else ", starting with ${sans.first()}"
-        return "That allows a forced checkmate in ${claim.mateIn}$line."
+        return "That ${still(claim.reason)}allows a forced checkmate in ${claim.mateIn}$line."
     }
 
     private fun exposes(claim: Claim.ExposesPiece): String {

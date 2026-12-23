@@ -8,7 +8,7 @@ import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
 import ch.lkmc.chessandcocoa.coach.evidence.Continuation
-import ch.lkmc.chessandcocoa.coach.tactics.Cause
+import ch.lkmc.chessandcocoa.coach.facts.Facts
 import ch.lkmc.chessandcocoa.coach.tactics.CauseKind
 import ch.lkmc.chessandcocoa.coach.tactics.Lines
 import ch.lkmc.chessandcocoa.coach.tactics.Motif
@@ -46,7 +46,7 @@ private fun title(motif: Motif): String? = when (motif) {
     Motif.OUTNUMBERED -> "Not enough guards"
     Motif.PINNED_GUARD, Motif.PIN -> "Pin"
     Motif.FORK -> "Fork"
-    Motif.MATE_THREAT -> "Double threat"
+    Motif.MATE_THREAT, Motif.CHECK_FIRST -> "Double threat"
     Motif.SKEWER -> "Skewer"
     Motif.DISCOVERED_ATTACK -> "Discovered attack"
     Motif.REMOVED_GUARD -> "Removing the guard"
@@ -151,17 +151,20 @@ internal fun Renderer.principle(claim: Claim.PrincipleMissed): String = when (cl
 }
 
 /** "That lets me play …" with the mechanism, what allowed it and what would have dealt with it. */
+/** For what the opponent could do before the move as well. */
+internal fun still(reason: Reason?): String = if (reason?.cause?.kind == CauseKind.IGNORED) "still " else ""
+
 internal fun Renderer.allowsTactic(claim: Claim.AllowsTactic): String {
     val scene = Scene(claim.continuation, claim.reason.tactic, coachStrikes = true)
-    val lead = claim.reason.taken?.let { "You took a ${name(it)}, but that lets me" } ?: "That lets me"
+    val lets = "that ${still(claim.reason)}lets me"
+    val lead = claim.reason.taken?.let { "You took a ${name(it)}, but $lets" } ?: lets.replaceFirstChar(Char::uppercase)
     val tactic = claim.reason.tactic
     val sans = claim.continuation.sans
     val evened = tactic.owed == null && tactic.paid.isEmpty() && tactic.won == listOf(claim.reason.taken)
     val outcome = if (evened) " That gets me the ${name(claim.reason.taken)} back." else scene.outcome()
     val threat = when {
-        tactic.motif == Motif.COMBINATION && tactic.isDirect -> "$lead win ${scene.haul()} with ${sans.first()}. Recapturing would cost you more."
-        tactic.motif == Motif.COMBINATION -> "$lead win ${scene.haul()}: ${sans.joinToString(" ")}."
-        tactic.isDirect -> "$lead take ${scene.victim()} with ${sans.first()}: ${scene.whyItFalls()}.$outcome"
+        tactic.motif == Motif.COMBINATION -> "$lead win ${scene.haul()}${scene.unnamed()}"
+        tactic.isDirect && tactic.motif != Motif.PROMOTION -> "$lead take ${scene.victim()} with ${sans.first()}: ${scene.whyItFalls()}.$outcome"
         else -> "$lead play ${scene.opening()}: ${scene.mechanism()}.$outcome"
     }
     return listOfNotNull(threat, cause(claim.reason, scene), remedy(claim.reason, scene)).joinToString(" ")
@@ -183,13 +186,11 @@ internal fun Renderer.missedWin(claim: Claim.MissedWin): String {
     val scene = Scene(claim.continuation, tactic, coachStrikes = false)
     if (claim.takesBack) {
         return if (tactic.isDirect) "You could have recaptured: ${claim.san} takes ${scene.victim()}."
+        else if (tactic.motif == Motif.COMBINATION) "You could have recaptured${scene.unnamed()}" + scene.outcome()
         else "You could have recaptured with ${scene.opening()}: ${scene.mechanism()}." + scene.outcome()
     }
-    if (tactic.motif == Motif.COMBINATION) {
-        return "You could have won ${scene.haul()}" +
-            if (tactic.isDirect) " with ${claim.san}. Recapturing would cost me more." else ": ${sans.joinToString(" ")}."
-    }
-    if (tactic.isDirect) return "You could have won ${scene.haul()} with ${claim.san}: ${scene.whyItFalls()}."
+    if (tactic.motif == Motif.COMBINATION) return "You could have won ${scene.haul()}${scene.unnamed()}"
+    if (tactic.isDirect && tactic.motif != Motif.PROMOTION) return "You could have won ${scene.haul()} with ${claim.san}: ${scene.whyItFalls()}."
     return "You had ${scene.opening()}: ${scene.mechanism()}." + scene.outcome()
 }
 
@@ -202,16 +203,19 @@ internal fun Renderer.exposed(claim: Claim.ExposesPiece, reason: Reason): String
         Motif.CHEAPER_ATTACKER -> "I can take it with $capture, and even if you recapture I win a ${name(claim.piece)} for a ${scene.capturer()}."
         Motif.OUTNUMBERED -> "I attack it with more pieces than you guard it with, so I win it with $capture."
         Motif.PINNED_GUARD -> "I can take it with $capture: ${scene.whyItFalls()}."
-        else -> "Nothing guards it, so I can take it with $capture."
+        Motif.HANGING -> "Nothing guards it, so I can take it with $capture."
+        else -> "I can take it with $capture, and " + (scene.noWayBack() ?: "the trades on ${claim.square} end in my favor") + "."
     }
     val mover = name(reason.cause?.mover)
     val lead = when (reason.cause?.kind) {
         CauseKind.BAD_CAPTURE -> return "The ${name(reason.taken)} you took on ${claim.square} was guarded. I recapture with $capture and win ${scene.haul()}."
         CauseKind.WALKED_INTO -> "Your ${name(claim.piece)} isn’t safe on ${claim.square}."
-        CauseKind.LEFT_GUARD -> "Your $mover was guarding your $piece until it moved."
+        CauseKind.LEFT_GUARD -> scene.guardLost(reason, "your $piece")
         CauseKind.OPENED_LINE -> "Moving your $mover opened the line to your $piece."
         CauseKind.BLOCKED_GUARD -> "Your $mover now blocks the guard of your $piece."
-        CauseKind.IGNORED -> "Your $piece was already in danger, and this move didn’t save it."
+        CauseKind.IGNORED ->
+            if (claim.square == reason.played.to) "Your ${name(claim.piece)} was already in danger, and it isn’t safe on ${claim.square} either."
+            else "Your $piece was already in danger, and this move didn’t save it."
         CauseKind.BLOCKED_ESCAPE, null -> "That leaves your $piece in danger."
     }
     return "$lead $pays"
@@ -222,10 +226,10 @@ internal fun Renderer.background(reason: Reason?, line: Continuation): String {
     if (reason == null) return ""
     val scene = Scene(line, reason.tactic, coachStrikes = true)
     val shutIn = when (reason.tactic.motif) {
-        Motif.BACK_RANK_MATE -> "Your king is shut in on the back rank by its own pieces."
-        Motif.SMOTHERED_MATE -> "Your own pieces take every square around your king."
+        Motif.BACK_RANK_MATE -> "your king is shut in on the back rank by its own pieces."
+        Motif.SMOTHERED_MATE -> "your own pieces take every square around your king."
         else -> null
-    }
+    }?.let { if (scene.isShutIn()) it.replaceFirstChar(Char::uppercase) else "At the end $it" }
     return listOfNotNull(shutIn, cause(reason, scene), remedy(reason, scene)).joinToString("") { " $it" }
 }
 
@@ -235,10 +239,10 @@ private fun Renderer.cause(reason: Reason, scene: Scene): String? {
     return when (cause.kind) {
         CauseKind.IGNORED -> "I was already threatening this."
         CauseKind.WALKED_INTO, CauseKind.BAD_CAPTURE -> "Moving your $mover to ${cause.square} made this possible."
-        CauseKind.LEFT_GUARD -> "Your $mover was guarding ${scene.place(cause)} until it moved."
+        CauseKind.LEFT_GUARD -> scene.guardLost(reason, scene.place(cause.square!!, reason))
         CauseKind.OPENED_LINE -> "Your $mover was standing in the way until it moved."
-        CauseKind.BLOCKED_GUARD -> "Your $mover now stands between ${scene.place(cause)} and its guard."
-        CauseKind.BLOCKED_ESCAPE -> "Your $mover now stands on ${cause.square}, a square your ${scene.cornered()} needed."
+        CauseKind.BLOCKED_GUARD -> "Your ${scene.moved(reason)} now stands between ${scene.place(cause.square!!, reason)} and its guard."
+        CauseKind.BLOCKED_ESCAPE -> "Your ${scene.moved(reason)} now stands on ${cause.square}, a square your ${scene.cornered()} needed."
     }
 }
 
@@ -246,9 +250,10 @@ internal fun Renderer.remedy(reason: Reason, line: Continuation): String? = reme
 
 private fun Renderer.remedy(reason: Reason, scene: Scene): String? {
     val remedy = reason.remedy ?: return null
+    remedy.guard?.let { return "After ${remedy.san} your ${name(it)} would have guarded ${scene.place(remedy.square, reason)}." }
     return remedy.san + when (remedy.kind) {
-        RemedyKind.KEEPS_GUARD -> " would have kept ${scene.place(remedy.square)} guarded."
-        RemedyKind.GUARDS -> " would have guarded ${scene.place(remedy.square)}."
+        RemedyKind.KEEPS_GUARD -> " would have kept ${scene.place(remedy.square, reason)} guarded."
+        RemedyKind.GUARDS -> " would have guarded ${scene.place(remedy.square, reason)}."
         RemedyKind.MOVES_AWAY -> " would have moved your ${scene.unitBefore(remedy.square, reason)} out of danger."
         RemedyKind.TRADES -> " would at least have taken my ${scene.unitBefore(remedy.square, reason)} in return."
         RemedyKind.TAKES_ATTACKER -> " would have taken my ${scene.unitBefore(remedy.square, reason)} first."
@@ -277,6 +282,7 @@ private class Scene(line: Continuation, private val tactic: Tactic, private val 
         return when (tactic.motif) {
             Motif.FORK -> "${unit(attacker, bare = true)} attacks ${tactic.targets.joinWithAnd(::unit)} at once"
             Motif.MATE_THREAT -> "${if (coachStrikes) "I" else "you"} attack ${unit(first)} and threaten checkmate on ${tactic.via} at the same time"
+            Motif.CHECK_FIRST -> if (coachStrikes) "you have to deal with the check, and then I take ${unit(first)}" else "I have to deal with the check, and then you take ${unit(first)}"
             Motif.SKEWER -> "${unit(first)} has to move, and ${unit(attacker, bare = true)} takes the ${typeAt(tactic.targets[1])} behind it on ${tactic.targets[1]}"
             Motif.DISCOVERED_ATTACK ->
                 if (typeAt(first) == "king") "moving the ${typeAt(tactic.via)} uncovers a check from ${unit(attacker)}" +
@@ -288,7 +294,7 @@ private class Scene(line: Continuation, private val tactic: Tactic, private val 
             Motif.DEFLECTION -> deflection(first)
             Motif.PIN -> "${unit(first)} is pinned to ${unit(tactic.targets[1], bare = true)} by ${unit(attacker)} and can’t get away"
             Motif.TRAPPED_PIECE -> "${unit(first)} is attacked and has no safe square"
-            Motif.PROMOTION -> "${if (coachStrikes) "my" else "your"} pawn gets through and becomes a ${Renderer.name(tactic.line[tactic.payoff].promotion)}"
+            Motif.PROMOTION -> promotion()
             else -> whyItFalls()
         }
     }
@@ -301,8 +307,34 @@ private class Scene(line: Continuation, private val tactic: Tactic, private val 
         return when {
             takesBack -> "${unit(post)} can recapture, but then it stops $job"
             threatened.isCheck() -> "the check draws ${unit(post)} away from $job"
-            post in threatened.attackedSquares(tactic.line[tactic.key].to) -> "that attacks ${unit(post)}, and once it moves it stops $job"
-            else -> "the threat of checkmate draws ${unit(post)} away from $job"
+            Facts.threatenedMates(threatened, striker).isNotEmpty() -> "the threat of checkmate draws ${unit(post)} away from $job"
+            else -> "that attacks ${unit(post)}, and once it moves it stops $job"
+        }
+    }
+
+    private fun promotion(): String {
+        val (mine, i, you) = if (coachStrikes) Triple("my", "I", "you") else Triple("your", "you", "I")
+        val piece = Renderer.name(tactic.line[tactic.payoff].promotion)
+        val isTaken = tactic.line.getOrNull(tactic.payoff + 1)?.to == tactic.line[tactic.payoff].to
+        return if (isTaken && tactic.won.isNotEmpty()) "$mine pawn becomes a $piece, and even if $you take it $i win ${haul()}"
+        else "$mine pawn gets through and becomes a $piece"
+    }
+
+    /** How a win without a name goes: every move of it, or the capture and what speaks against taking back. */
+    fun unnamed(): String {
+        val takesBack = tactic.line.getOrNull(1)?.to == tactic.line.first().to
+        if (!tactic.isDirect || takesBack) return ": ${sans.joinToString(" ")}."
+        return noWayBack()?.let { " with ${sans.first()}, and $it." } ?: " with ${sans.first()}. Recapturing would cost ${if (coachStrikes) "you" else "me"} more."
+    }
+
+    /** What keeps the other side from recapturing at all; null when it can. */
+    fun noWayBack(): String? {
+        val taken = positions[1]
+        val other = if (coachStrikes) "you" else "me"
+        return when {
+            taken.legalMoves().any { taken.capturedSquare(it) == tactic.line.first().to } -> null
+            taken.isCheck() -> "the check stops $other from recapturing"
+            else -> "nothing can recapture"
         }
     }
 
@@ -336,19 +368,39 @@ private class Scene(line: Continuation, private val tactic: Tactic, private val 
     }
 
     /** The trapped piece or the king. */
-    fun cornered(): String = Renderer.name(start.pieceAt(tactic.targets.first())?.type)
+    fun cornered(): String = if (tactic.isMate) "king" else typeAt(tactic.targets.first())
 
-    fun place(cause: Cause): String = place(cause.square!!)
-
-    /** "c2", or "your knight on c2" when the player has a piece there. */
-    fun place(square: Square): String =
-        start.pieceAt(square)?.takeIf { it.side != striker }?.let { "your ${Renderer.name(it.type)} on $square" } ?: square.name
-
-    /** The piece that stood on [square] before the played move. */
-    fun unitBefore(square: Square, reason: Reason): String {
-        val piece = if (square == reason.played.from) start.pieceAt(reason.played.to) else start.pieceAt(square)
-        return Renderer.name(piece?.type)
+    /** The mated king stands where it is mated, between the same pieces, before the first move. */
+    fun isShutIn(): Boolean {
+        val owner = striker.opposite
+        val king = tactic.targets.first()
+        fun walls(position: Position) = Facts.kingZone(position, owner).filter { position.pieceAt(it)?.side == owner }
+        return start.kingSquare(owner) == king && walls(start).containsAll(walls(positions.last()))
     }
+
+    /** The piece that made the played move, as it stands on the board now. */
+    fun moved(reason: Reason): String = Renderer.name(start.pieceAt(reason.played.to)?.type)
+
+    /** The moved piece no longer guards [what]. A pinned one can still look as if it did. */
+    fun guardLost(reason: Reason, what: String): String {
+        val post = reason.played.to
+        val isPinned = reason.cause?.square in start.attackedSquares(post) && post in start.pinnedPieces(striker.opposite)
+        return if (isPinned) "On $post your ${moved(reason)} is pinned to your king, so it no longer guards $what."
+        else "Your ${Renderer.name(reason.cause?.mover)} was guarding $what until it moved."
+    }
+
+    /** "c2", or "your knight on c2" when the player had a piece there before the played move as well. */
+    fun place(square: Square, reason: Reason): String =
+        start.pieceAt(square)?.takeIf { it.side != striker && square != reason.played.to }?.let { "your ${Renderer.name(it.type)} on $square" } ?: square.name
+
+    /** The piece that stood on [square] before the played move, whichever side it belongs to. */
+    fun unitBefore(square: Square, reason: Reason): String = Renderer.name(
+        when (square) {
+            reason.played.from -> if (reason.played.promotion != null) PieceType.PAWN else start.pieceAt(reason.played.to)?.type
+            reason.played.to -> reason.taken
+            else -> start.pieceAt(square)?.type
+        },
+    )
 
     private fun typeAt(square: Square?): String = Renderer.name(square?.let(threatened::pieceAt)?.type)
 
