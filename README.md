@@ -23,8 +23,9 @@ The computer opponent pursues explicit, testable plans: attacking a square only 
 - **Show me why** replays the evidence on the board without changing the game.
 - **Honest intentions**: the opponent reveals its plan only after your move touched it, and never claims a trap it did not record beforehand.
 - **Hints on request** progress from a threat to an idea to a suggested move. Explore moves lets you play through sample replies and compare a second candidate when available. The review counts moves played with a hint as assisted.
+- **Practice your own mistakes.** Positions where you went wrong come back a day later, then after longer pauses. Look for a better move: the coach says what yours does about the old problem or what is still wrong, and shows the stronger move only when you ask.
 - **Takebacks, save and resume**, with the opponent's recorded plans restored exactly.
-- **A short review** of the game's plan episodes, key moments, and any easier moves the opponent chose on purpose.
+- **A short review** that opens with one habit to work on. Try the key moments again, and see the opponent's plans and any easier moves it chose on purpose.
 - **Fully offline**. Stockfish 19 runs inside the app.
 
 | [Reading the opening](docs/screenshots/position.png) | [Comparing moves](docs/screenshots/candidate-moves.png) | [Exploring a reply](docs/screenshots/candidate-reply.png) |
@@ -34,6 +35,10 @@ The computer opponent pursues explicit, testable plans: attacking a square only 
 | [Coach’s choice](docs/screenshots/last-choice.png) | [Compare from the same position](docs/screenshots/compare-start.png) | [Check a destination](docs/screenshots/capture-warning.png) |
 |---|---|---|
 | ![A dashed arrow suggests f3 instead of a3](docs/screenshots/last-choice.png) | ![Compare a3 with f3, which defends the pawn on e4](docs/screenshots/compare-start.png) | ![Selecting the e2 pawn shows how dxe4 and fxe4 could follow e4](docs/screenshots/capture-warning.png) |
+
+| [Practice](docs/screenshots/practice.png) | [Find a better move](docs/screenshots/practice-solved.png) | [Review the game](docs/screenshots/review-lesson.png) |
+|---|---|---|
+| ![A position from an earlier game, with the task to find a better move](docs/screenshots/practice.png) | ![The coach says what the better move does about the old mistake](docs/screenshots/practice-solved.png) | ![The review opens with what to work on and offers another try](docs/screenshots/review-lesson.png) |
 
 ## Building
 

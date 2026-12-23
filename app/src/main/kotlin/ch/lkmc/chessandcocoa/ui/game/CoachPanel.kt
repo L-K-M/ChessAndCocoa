@@ -62,10 +62,12 @@ import ch.lkmc.chessandcocoa.coach.teach.Hint
 import ch.lkmc.chessandcocoa.coach.teach.MoveComparison
 import ch.lkmc.chessandcocoa.coach.teach.MoveExample
 import ch.lkmc.chessandcocoa.coach.teach.OpponentIntent
+import ch.lkmc.chessandcocoa.coach.teach.PracticeResult
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.session.EvidenceFrame
 import ch.lkmc.chessandcocoa.session.EvidenceLine
 import ch.lkmc.chessandcocoa.session.Phase
+import ch.lkmc.chessandcocoa.session.PracticeState
 import ch.lkmc.chessandcocoa.session.SessionState
 import ch.lkmc.chessandcocoa.ui.board.ChoiceGlyph
 import ch.lkmc.chessandcocoa.ui.board.MarkGlyph
@@ -81,8 +83,13 @@ import ch.lkmc.chessandcocoa.ui.theme.TABULAR_FIGURES
 fun StatusRow(state: SessionState, modifier: Modifier = Modifier) {
     val record = state.record ?: return
     val outcome = record.outcome
+    val practice = state.practice
     val text = when (state.phase) {
-        Phase.HUMAN_TURN -> stringResource(if (state.board?.checkSquare != null) R.string.status_your_move_check else R.string.status_your_move)
+        Phase.HUMAN_TURN -> when {
+            practice != null -> stringResource(R.string.practice_find, practice.playedSan)
+            state.board?.checkSquare != null -> stringResource(R.string.status_your_move_check)
+            else -> stringResource(R.string.status_your_move)
+        }
         Phase.ASSESSING -> stringResource(R.string.status_assessing)
         Phase.OPPONENT_THINKING -> stringResource(R.string.status_thinking)
         Phase.HINTING -> stringResource(R.string.status_hinting)
@@ -96,12 +103,13 @@ fun StatusRow(state: SessionState, modifier: Modifier = Modifier) {
             )
             outcome?.let { stringResource(R.string.status_result, stringResource(reasonLabel(it.reason)), result) } ?: result
         }
+        Phase.JUDGED -> practice?.let { verdict(it, state.comparison) }.orEmpty()
         Phase.NO_GAME -> ""
     }
     val busy = state.phase == Phase.ASSESSING || state.phase == Phase.OPPONENT_THINKING || state.phase == Phase.HINTING
 
     Row(modifier.fillMaxWidth().heightIn(min = STATUS_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
-        if (state.phase != Phase.GAME_OVER) {
+        if (state.phase != Phase.GAME_OVER && state.phase != Phase.JUDGED) {
             state.board?.let { TurnDot(it.sideToMove) }
             Spacer(Modifier.size(Space.m))
         }
@@ -116,6 +124,16 @@ fun StatusRow(state: SessionState, modifier: Modifier = Modifier) {
             CircularProgressIndicator(Modifier.size(PROGRESS_SIZE), color = MaterialTheme.colorScheme.secondary, strokeWidth = 2.dp)
         }
     }
+}
+
+/** How a try at a practice position went. */
+@Composable
+private fun verdict(practice: PracticeState, comparison: MoveComparison?): String = when {
+    practice.result == PracticeResult.SOLVED -> stringResource(R.string.practice_solved)
+    practice.answerShown && comparison != null -> stringResource(R.string.practice_answer, comparison.choiceSan)
+    practice.result == PracticeResult.BETTER -> stringResource(R.string.practice_better, practice.playedSan)
+    practice.result == PracticeResult.REPEATED -> stringResource(R.string.practice_repeated)
+    else -> stringResource(R.string.practice_missed)
 }
 
 /** A small disc in the colour of the side to move, described for screen readers. */
@@ -188,16 +206,23 @@ fun CoachPanel(
         if (comparison != null && !explained) LastChoice(comparison, onCompare)
         if (marks.isNotEmpty() && protection == null) MarkLegend(marks.map { it.role }.toSet())
         state.opponentIntent?.let { IntentNote(it) }
+        val practice = state.practice
         if (state.events.isNotEmpty()) {
-            Notes(state.events, feedbackHidden, onToggleFeedback, onShowWhy, comparison, onCompare)
+            // In practice the explanation is the point, so there is nothing to hide.
+            Notes(state.events, feedbackHidden, onToggleFeedback.takeIf { practice == null }, onShowWhy, comparison, onCompare, practice?.advice)
+        } else if (practice?.advice != null) {
+            Advice(stringResource(R.string.practice_remember), practice.advice, Modifier.widthIn(max = Space.readingWidth))
         }
         val reading = state.reading
         if (reading != null && state.preferences.commentary != CommentaryLevel.QUIET && !feedbackHidden && state.hint == null && protection == null) {
             Column(Modifier.widthIn(max = Space.readingWidth), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                Text(reading.question, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                reading.changes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                // Seeing what my last move did is half of a practice position, so there it takes a hint to be told.
+                if (practice == null) {
+                    Text(reading.question, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    reading.changes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
                 Text(reading.material, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
-                if (reading.changes.isEmpty()) Text(stringResource(R.string.inspect_piece), style = MaterialTheme.typography.bodySmall)
+                if (practice != null || reading.changes.isEmpty()) Text(stringResource(R.string.inspect_piece), style = MaterialTheme.typography.bodySmall)
             }
         }
 
@@ -299,10 +324,11 @@ private fun IntentNote(intent: OpponentIntent) {
 private fun Notes(
     events: List<TeachingEvent>,
     hidden: Boolean,
-    onToggle: () -> Unit,
+    onToggle: (() -> Unit)?,
     onShowWhy: (TeachingEvent) -> Unit,
     comparison: MoveComparison?,
     onCompare: () -> Unit,
+    remember: String?,
 ) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.widthIn(max = Space.readingWidth)) {
         Column(Modifier.padding(start = Space.l, end = Space.s, top = Space.s, bottom = Space.m)) {
@@ -315,6 +341,7 @@ private fun Notes(
                     toggle = if (index == 0) onToggle else null,
                     comparison = comparison?.takeIf { it.belongsTo(event) },
                     onCompare = onCompare,
+                    remember = remember,
                 )
             }
         }
@@ -330,6 +357,7 @@ private fun Note(
     toggle: (() -> Unit)?,
     comparison: MoveComparison?,
     onCompare: () -> Unit,
+    remember: String?,
 ) {
     // The touch target of "Hide" already sets the heading apart from the text under it.
     Column {
@@ -356,7 +384,9 @@ private fun Note(
                 .padding(end = Space.s)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
-        event.nextTime?.let { NextTime(it, Modifier.padding(top = Space.s, end = Space.s)) }
+        val takeaway = Modifier.padding(top = Space.s, end = Space.s)
+        event.nextTime?.let { Advice(stringResource(R.string.feedback_next_time), it, takeaway) }
+        remember?.let { Advice(stringResource(R.string.practice_remember), it, takeaway) }
         if (!canShowWhy && comparison == null) return@Column
 
         FlowRow(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -379,8 +409,7 @@ private fun Note(
 
 /** The habit that would have prevented the mistake, set apart from what happened in this position. */
 @Composable
-private fun NextTime(advice: String, modifier: Modifier = Modifier) {
-    val label = stringResource(R.string.feedback_next_time)
+private fun Advice(label: String, advice: String, modifier: Modifier = Modifier) {
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(label) }
@@ -482,7 +511,7 @@ fun EvidencePanel(event: TeachingEvent, frames: List<EvidenceFrame>, step: Int, 
         event.expanded.forEach { line ->
             Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(max = Space.readingWidth))
         }
-        event.nextTime?.let { NextTime(it, Modifier.widthIn(max = Space.readingWidth)) }
+        event.nextTime?.let { Advice(stringResource(R.string.feedback_next_time), it, Modifier.widthIn(max = Space.readingWidth)) }
     }
 }
 

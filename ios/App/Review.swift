@@ -25,11 +25,28 @@ struct ReviewScreen: View {
                     if review.moments.isEmpty && review.episodes.isEmpty && review.concessions.isEmpty {
                         Text("Nothing stood out in this game.")
                     }
+                    if let lesson = review.lesson {
+                        heading("What to work on")
+                        Text(lesson.advice).font(.reading(19).bold())
+                        Text(lesson.evidence).foregroundStyle(Color.muted)
+                    }
                     if !review.moments.isEmpty {
                         heading("Moments to look at")
                         ForEach(review.moments, id: \.ply) { moment in
                             MoveHeading(label: moment.label, title: moment.title, tone: moment.tone)
                             Text(moment.text)
+                            if moment.canTryAgain {
+                                Button("Try Again", systemImage: "arrow.uturn.backward") {
+                                    if let card = model.session.practiceCard(ply: moment.ply) { model.startPractice([card]) }
+                                }.bold().frame(minHeight: 44).disabled(model.engine != .ready)
+                            }
+                        }
+                        let kept = model.kept(from: record)
+                        if kept > 0 {
+                            Group {
+                                if kept == 1 { Text("1 position from this game comes back for practice tomorrow.") }
+                                else { Text("\(kept) positions from this game come back for practice tomorrow.") }
+                            }.foregroundStyle(Color.muted)
                         }
                     }
                     if !review.episodes.isEmpty {

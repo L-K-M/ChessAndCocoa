@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -80,6 +81,7 @@ data class HomeActions(
     val onNewGame: (SideChoice, Difficulty) -> Unit,
     val onSettings: () -> Unit,
     val onAbout: () -> Unit,
+    val onPractice: () -> Unit = {},
 )
 
 /**
@@ -98,6 +100,7 @@ data class HomeActions(
  *   │ [ Continue ]                        │             [ New game ]
  *   └─────────────────────────────────────┘
  *   [ New game ]
+ *   [ Practice 3 positions ]   (only while some are due)
  *
  *   Settings · About & licenses
  * ```
@@ -108,6 +111,7 @@ fun HomeScreen(
     engineStarting: Boolean,
     actions: HomeActions,
     lastDifficulty: Difficulty = Difficulty.GENTLE,
+    practiceDue: Int = 0,
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
 
@@ -130,7 +134,7 @@ fun HomeScreen(
                                 Spacer(Modifier.height(Space.xxl))
                                 Welcome()
                             }
-                            Column(Modifier.weight(1f)) { Actions(resumable, engineStarting, onContinue = actions.onContinue, onNewGame = { choosing = true }) }
+                            Column(Modifier.weight(1f)) { Actions(resumable, engineStarting, practiceDue, actions, onNewGame = { choosing = true }) }
                         }
                     } else {
                         Column(Modifier.widthIn(max = CONTENT_WIDTH).padding(vertical = Space.xl)) {
@@ -138,7 +142,7 @@ fun HomeScreen(
                             Spacer(Modifier.height(Space.xxxl))
                             Welcome()
                             Spacer(Modifier.height(Space.xxl))
-                            Actions(resumable, engineStarting, onContinue = actions.onContinue, onNewGame = { choosing = true })
+                            Actions(resumable, engineStarting, practiceDue, actions, onNewGame = { choosing = true })
                         }
                     }
                     Footer(actions)
@@ -177,9 +181,9 @@ private fun Welcome() {
 }
 
 @Composable
-private fun ColumnScope.Actions(resumable: GameSummary?, engineStarting: Boolean, onContinue: () -> Unit, onNewGame: () -> Unit) {
+private fun ColumnScope.Actions(resumable: GameSummary?, engineStarting: Boolean, practiceDue: Int, actions: HomeActions, onNewGame: () -> Unit) {
     if (resumable != null) {
-        ContinueCard(resumable, onContinue)
+        ContinueCard(resumable, actions.onContinue)
         Spacer(Modifier.height(Space.m))
         OutlinedButton(onClick = onNewGame, modifier = Modifier.fillMaxWidth().height(BIG_BUTTON)) {
             ButtonLabel(R.drawable.ic_add, stringResource(R.string.action_new_game))
@@ -189,6 +193,13 @@ private fun ColumnScope.Actions(resumable: GameSummary?, engineStarting: Boolean
         Spacer(Modifier.height(Space.xl))
         Button(onClick = onNewGame, modifier = Modifier.fillMaxWidth().height(BIG_BUTTON)) {
             ButtonLabel(R.drawable.ic_play_arrow, stringResource(R.string.action_new_game))
+        }
+    }
+
+    if (practiceDue > 0) {
+        Spacer(Modifier.height(Space.m))
+        OutlinedButton(onClick = actions.onPractice, modifier = Modifier.fillMaxWidth().heightIn(min = BIG_BUTTON)) {
+            ButtonLabel(R.drawable.ic_undo, pluralStringResource(R.plurals.practice_due, practiceDue, practiceDue))
         }
     }
 

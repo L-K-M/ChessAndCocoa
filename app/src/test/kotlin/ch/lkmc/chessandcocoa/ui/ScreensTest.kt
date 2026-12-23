@@ -44,18 +44,22 @@ import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.chess.Square
+import ch.lkmc.chessandcocoa.coach.analysis.AnalystBudgets
 import ch.lkmc.chessandcocoa.coach.analysis.EngineAnalyst
 import ch.lkmc.chessandcocoa.coach.analysis.Searcher
 import ch.lkmc.chessandcocoa.coach.decide.Difficulty
 import ch.lkmc.chessandcocoa.coach.game.Coach
+import ch.lkmc.chessandcocoa.coach.game.GameRecord
 import ch.lkmc.chessandcocoa.coach.render.Renderer
 import ch.lkmc.chessandcocoa.coach.teach.BoardSide
 import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.DisclosureSetting
 import ch.lkmc.chessandcocoa.coach.teach.GameReview
 import ch.lkmc.chessandcocoa.coach.teach.HintLevel
+import ch.lkmc.chessandcocoa.coach.teach.Practice
 import ch.lkmc.chessandcocoa.coach.teach.CommentaryLevel
 import ch.lkmc.chessandcocoa.data.GameStore
+import ch.lkmc.chessandcocoa.data.PracticeStore
 import ch.lkmc.chessandcocoa.data.PreferencesStore
 import ch.lkmc.chessandcocoa.engine.ProcessUciTransport
 import ch.lkmc.chessandcocoa.engine.UciEngine
@@ -63,6 +67,7 @@ import ch.lkmc.chessandcocoa.session.BoardSnapshot
 import ch.lkmc.chessandcocoa.session.GameSession
 import ch.lkmc.chessandcocoa.session.GameSummary
 import ch.lkmc.chessandcocoa.session.Phase
+import ch.lkmc.chessandcocoa.session.PracticeBook
 import ch.lkmc.chessandcocoa.session.SideChoice
 import ch.lkmc.chessandcocoa.ui.about.AboutScreen
 import ch.lkmc.chessandcocoa.ui.board.ChessBoard
@@ -116,6 +121,13 @@ class ScreensTest {
     fun home() {
         show { HomeScreen(resumable = savedGame(), engineStarting = false, actions = homeActions()) }
         compose.onRoot().captureRoboImage(shot("home"))
+    }
+
+    @Test
+    fun homeWithPositionsToPractice() {
+        show { HomeScreen(resumable = savedGame(), engineStarting = false, actions = homeActions(), practiceDue = 3) }
+        compose.onNodeWithText("Practice 3 positions from your games").assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("home-practice"))
     }
 
     @Test
@@ -336,7 +348,7 @@ class ScreensTest {
         show {
             val shown = review.value
             if (shown == null) GameScreen(session, navigation())
-            else ReviewScreen(shown, ReviewContext(Side.BLACK, Difficulty.STEADY, onNewGame = {}, onBack = {}))
+            else ReviewScreen(shown, ReviewContext(Side.BLACK, Difficulty.STEADY, onNewGame = {}, onBack = {}, onTryAgain = {}))
         }
         compose.waitUntil(TIMEOUT) { session.state.value.phase == Phase.HUMAN_TURN }
 
@@ -541,6 +553,104 @@ class ScreensTest {
         compose.onNodeWithText("Back to game").assertIsDisplayed().performClick()
     }
 
+    /** A mistake is tried again from the review: a miss that keeps the answer back, the answer, and the solution. */
+    @Test
+    fun aMistakeCanBeTriedAgain() {
+        val practice = reviewWithPractice()
+        compose.onNodeWithText("What to work on").assertIsDisplayed()
+        compose.onNodeWithText("1 position from this game comes back for practice tomorrow.").assertIsDisplayed()
+
+        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Find a better move than a3.").assertIsDisplayed()
+        compose.onNodeWithText("You play White").assertIsDisplayed()
+        compose.onNodeWithContentDescription("More options").assertDoesNotExist()
+        compose.onNodeWithText("My pawn on d5 attacks your pawn on e4", substring = true).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("h2, white pawn").performClick()
+        compose.onNodeWithContentDescription("h3, empty").performClick()
+        practice.awaitVerdict()
+        compose.onNodeWithText("Not yet. There is a stronger move.").assertIsDisplayed()
+        compose.onNodeWithText("Remember: After each move of mine, look first at what it attacks.").assertIsDisplayed()
+        compose.onNodeWithText("Hide").assertDoesNotExist()
+        assertTrue(compose.onAllNodesWithText("f3", substring = true).fetchSemanticsNodes().isEmpty(), "the answer is given away")
+        compose.onRoot().captureRoboImage(shot("practice-missed"))
+
+        compose.onNodeWithText("Show answer").performClick()
+        compose.onNodeWithText("The stronger move was f3.").assertIsDisplayed()
+        compose.onNodeWithText("Compare f3").assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("practice-answer"))
+
+        compose.onNodeWithText("Try again").performClick()
+        compose.waitUntil(TIMEOUT) { practice.state.value.phase == Phase.HUMAN_TURN }
+        compose.onNodeWithContentDescription("f2, white pawn").performClick()
+        compose.onNodeWithContentDescription("f3, empty").performClick()
+        practice.awaitVerdict()
+        compose.onNodeWithText("That works.").assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("practice-solved"))
+
+        compose.onNodeWithText("Show me why").performClick()
+        compose.onNodeWithText("Back to position").performClick()
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("What to work on").assertIsDisplayed()
+    }
+
+    /** A whole beginner's game: the review picks one habit out of several mistakes, and the worst come back as a round. */
+    @Test
+    fun aRoundOfPracticeFromABeginnersGame() {
+        val coach = engineCoach(AnalystBudgets(assessNodes = 20_000))
+        val games = Files.createTempDirectory("games").toFile()
+        GameStore(games).save(beginnersGame(coach))
+        val session = engineSession(games, coach)
+        val practice = engineSession(store = null, coach)
+        session.resume()
+        compose.waitUntil(TIMEOUT) { session.state.value.phase == Phase.HUMAN_TURN }
+        val review = session.review()!!
+        val cards = Practice.cards(session.state.value.record!!, nowMillis = 0)
+        assertEquals(3, cards.size)
+
+        val practising = mutableStateOf(false)
+        show {
+            if (practising.value) GameScreen(practice, GameNavigation(onBack = { practising.value = false }))
+            else ReviewScreen(review, ReviewContext(Side.BLACK, Difficulty.STEADY, onNewGame = {}, onBack = {}, onTryAgain = {}, comingBack = cards.size))
+        }
+        compose.onNodeWithText("What to work on").assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("review-lesson"))
+        compose.onNodeWithText("3 positions from this game come back for practice tomorrow.").performScrollTo().assertIsDisplayed()
+
+        practice.startPractice(cards)
+        practising.value = true
+        compose.waitForIdle()
+        cards.indices.forEach { index ->
+            compose.onNodeWithText("Position ${index + 1} of 3, you play Black").assertIsDisplayed()
+            if (index == 1) compose.onRoot().captureRoboImage(shot("practice"))
+            compose.onNodeWithText("Skip").performClick()
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("What to work on").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xxhdpi")
+    fun practiceOnACompactPhoneWithTheLargestText() {
+        val practice = reviewWithPractice(Appearance.EVENING, LARGEST_FONT)
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        practice.play(Move.parseUci("h2h3"))
+        practice.awaitVerdict()
+        listOf("Try again", "Show answer", "Done").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        compose.onRoot().captureRoboImage(shot("practice-missed-compact-largest-text"))
+        compose.onNodeWithText("Remember: After each move of mine, look first at what it attacks.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    fun practiceInLandscape() {
+        val practice = reviewWithPractice()
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        practice.play(Move.parseUci("h2h3"))
+        practice.awaitVerdict()
+        compose.onRoot().captureRoboImage(shot("practice-missed-landscape"))
+    }
+
     @Test
     fun aGameInProgressWithFeedback() {
         val session = engineSession()
@@ -549,7 +659,7 @@ class ScreensTest {
         show {
             val shown = review.value
             if (shown == null) GameScreen(session, navigation())
-            else ReviewScreen(shown, ReviewContext(Side.WHITE, Difficulty.STEADY, onNewGame = {}, onBack = {}))
+            else ReviewScreen(shown, ReviewContext(Side.WHITE, Difficulty.STEADY, onNewGame = {}, onBack = {}, onTryAgain = {}))
         }
 
         // A short scripted line ending in a queen grab that draws a comment.
@@ -861,19 +971,70 @@ class ScreensTest {
         return "${square.name}, $side ${Renderer.name(piece.type)}"
     }
 
-    private fun engineSession(store: File = Files.createTempDirectory("games").toFile()): GameSession {
+    private fun engineCoach(budgets: AnalystBudgets = AnalystBudgets()): Coach {
         val binary = File(System.getProperty("stockfish.path") ?: "")
         assumeTrue("host Stockfish not built", binary.canExecute())
-        val engine = UciEngine(ProcessUciTransport(binary)).apply { start() }
-        val context = RuntimeEnvironment.getApplication()
+        return Coach(Searcher(EngineAnalyst(UciEngine(ProcessUciTransport(binary)).apply { start() })), budgets)
+    }
+
+    /** Four clear mistakes by Black: 4... Bg4, 9... Nh6, 10... Rg8 and 11... a4. */
+    private fun beginnersGame(coach: Coach): GameRecord = runBlocking {
+        val start = coach.newGame("beginner", Side.BLACK, Difficulty.STEADY, SEED, nowMillis = 0)
+        val moves = "e4 d6 Qh5 g6 Qf3 h5 Bc4 Bg4 Qxf7+ Kd7 Bb5+ c6 Ba4 b5 Bb3 a5 Qxg6 Nh6 Qg5 Rg8 Qf4 a4 Bxg8"
+        moves.split(" ").fold(start) { record, san ->
+            val position = record.game.current
+            val move = position.legalMoves().single { position.san(it) == san }
+            if (record.isHumanTurn) coach.playHumanMove(record, move, ExperiencePreferences(), nowMillis = 0).record
+            else record.copy(moves = record.moves + move)
+        }
+    }
+
+    private fun engineSession(store: File? = Files.createTempDirectory("games").toFile(), coach: Coach = engineCoach()): GameSession {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         return GameSession(
-            coach = Coach(Searcher(EngineAnalyst(engine))),
-            store = GameStore(store),
-            preferencesStore = PreferencesStore(context),
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            coach = coach,
+            store = store?.let(::GameStore),
+            preferencesStore = PreferencesStore(RuntimeEnvironment.getApplication()),
+            scope = scope,
+            book = PracticeBook(PracticeStore(File(Files.createTempDirectory("practice").toFile(), "practice.json")), scope, keepPractice = true),
             // A fixed seed makes the opponent's choices, and so the screenshots, repeatable.
             seeds = { SEED },
         )
+    }
+
+    /** The review of a game in which White forgot an attacked pawn, and the way from there into practice and back. */
+    private fun reviewWithPractice(appearance: Appearance = Appearance.DAYLIGHT, fontScale: Float = 1f): GameSession {
+        val coach = engineCoach()
+        val session = engineSession(coach = coach)
+        val practice = engineSession(store = null, coach)
+        session.newGame(SideChoice.WHITE, Difficulty.STEADY, startFen = PAWN_FEN)
+        compose.waitUntil(TIMEOUT) { session.state.value.phase == Phase.HUMAN_TURN }
+        session.play(Move.parseUci("a2a3"))
+        compose.waitUntil(TIMEOUT) { session.state.value.record?.ply == 2 && session.state.value.phase == Phase.HUMAN_TURN }
+        session.resign()
+
+        val review = session.review()!!
+        val trying = mutableStateOf(false)
+        val context = ReviewContext(
+            Side.WHITE,
+            Difficulty.STEADY,
+            onNewGame = {},
+            onBack = {},
+            onTryAgain = { ply ->
+                practice.startPractice(listOf(session.practiceCard(ply)!!))
+                trying.value = true
+            },
+            comingBack = 1,
+        )
+        show(appearance, fontScale) {
+            if (trying.value) GameScreen(practice, GameNavigation(onBack = { trying.value = false })) else ReviewScreen(review, context)
+        }
+        return practice
+    }
+
+    private fun GameSession.awaitVerdict() {
+        compose.waitUntil(TIMEOUT) { state.value.phase == Phase.JUDGED }
+        compose.waitForIdle()
     }
 
     private fun navigation() = GameNavigation(onBack = {}, onNewGame = {}, onReview = {}, onSettings = {})

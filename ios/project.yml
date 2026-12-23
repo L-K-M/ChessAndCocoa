@@ -30,7 +30,7 @@ targets:
     sources:
       - App
       - build/Assets.xcassets
-      - ../app/src/main/res/font/atkinson_regular.ttf
+      - build/atkinson.ttf
       - ../app/src/main/res/font/fraunces_semibold.ttf
       - path: ../LICENSE
         buildPhase: resources
@@ -49,7 +49,7 @@ targets:
         CFBundleDisplayName: Chess & Cocoa
         CFBundleShortVersionString: 0.2.2
         CFBundleVersion: "1"
-        UIAppFonts: [atkinson_regular.ttf, fraunces_semibold.ttf]
+        UIAppFonts: [atkinson.ttf, fraunces_semibold.ttf]
         UILaunchScreen:
           UIColorName: Paper
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]

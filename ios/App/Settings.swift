@@ -24,9 +24,13 @@ struct SettingsScreen: View {
                        prefs.disclosure == .withMove) { update(disclosure: .withMove) }
                 choice("Only in the review", "I keep my plans to myself until the review.",
                        prefs.disclosure == .reviewOnly) { update(disclosure: .reviewOnly) }
+                Toggle(isOn: Binding(get: { prefs.keepPractice }, set: { update(practice: $0) })) {
+                    Text("Bring back your mistakes")
+                    detail("Positions where you went wrong return for practice after a day, then after longer pauses. Turning this off deletes them.")
+                }
                 Toggle(isOn: Binding(get: { prefs.showNumbers }, set: { update(numbers: $0) })) {
                     Text("Show engine numbers")
-                    Text("Adds rough pawn values to explanations.")
+                    detail("Adds rough pawn values to explanations.")
                 }
             }.listRowBackground(Color.surface)
             Section {
@@ -52,7 +56,7 @@ struct SettingsScreen: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                    Text(detail).foregroundStyle(Color.muted).font(.reading(15)).fixedSize(horizontal: false, vertical: true)
+                    self.detail(detail)
                 }
                 Spacer()
                 if selected { Image(systemName: "checkmark").foregroundStyle(Color.sage) }
@@ -60,14 +64,19 @@ struct SettingsScreen: View {
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private func detail(_ text: LocalizedStringKey) -> some View {
+        Text(text).foregroundStyle(Color.muted).font(.reading(15)).fixedSize(horizontal: false, vertical: true)
+    }
+
     private func update(commentary: CommentaryLevel? = nil, disclosure: DisclosureSetting? = nil,
-                        numbers: Bool? = nil, coordinates: Bool? = nil, contrast: Bool? = nil, side: BoardSide? = nil) {
+                        numbers: Bool? = nil, coordinates: Bool? = nil, contrast: Bool? = nil, side: BoardSide? = nil,
+                        practice: Bool? = nil) {
         let current = model.session.initial.state.preferences
         model.session.configure(preferences: current.doCopy(
             commentary: commentary ?? current.commentary, disclosure: disclosure ?? current.disclosure,
             showNumbers: numbers ?? current.showNumbers, showCoordinates: coordinates ?? current.showCoordinates,
             highContrastBoard: contrast ?? current.highContrastBoard, boardSide: side ?? current.boardSide,
-            schemaVersion: current.schemaVersion))
+            keepPractice: practice ?? current.keepPractice, schemaVersion: current.schemaVersion))
     }
 }
 

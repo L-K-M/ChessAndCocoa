@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ch.lkmc.chessandcocoa.coach.game
 
+import ch.lkmc.chessandcocoa.chess.Game
 import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.analysis.AnalystBudgets
 import ch.lkmc.chessandcocoa.coach.analysis.Searcher
+import ch.lkmc.chessandcocoa.coach.assess.MoveAssessment
 import ch.lkmc.chessandcocoa.coach.assess.MoveAssessor
 import ch.lkmc.chessandcocoa.coach.decide.DecisionInput
 import ch.lkmc.chessandcocoa.coach.decide.DecisionRecord
@@ -16,12 +18,15 @@ import ch.lkmc.chessandcocoa.coach.decide.PlanTransition
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimBuilder
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
+import ch.lkmc.chessandcocoa.coach.evidence.Improvement
+import ch.lkmc.chessandcocoa.coach.plan.PlanInstance
 import ch.lkmc.chessandcocoa.coach.plan.PlanStatus
 import ch.lkmc.chessandcocoa.coach.render.BoardReading
 import ch.lkmc.chessandcocoa.coach.render.captureReply
 import ch.lkmc.chessandcocoa.coach.teach.MoveComparison
 import ch.lkmc.chessandcocoa.coach.teach.lastComparison
 import ch.lkmc.chessandcocoa.coach.render.Renderer
+import ch.lkmc.chessandcocoa.coach.render.advice
 import ch.lkmc.chessandcocoa.coach.render.readBoard
 import ch.lkmc.chessandcocoa.coach.teach.DisclosureSetting
 import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
@@ -30,6 +35,9 @@ import ch.lkmc.chessandcocoa.coach.teach.Hint
 import ch.lkmc.chessandcocoa.coach.teach.HintLevel
 import ch.lkmc.chessandcocoa.coach.teach.Hints
 import ch.lkmc.chessandcocoa.coach.teach.OpponentIntent
+import ch.lkmc.chessandcocoa.coach.teach.Practice
+import ch.lkmc.chessandcocoa.coach.teach.PracticeCard
+import ch.lkmc.chessandcocoa.coach.teach.PracticeResult
 import ch.lkmc.chessandcocoa.coach.teach.Reviews
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.coach.teach.TeachingPolicy
@@ -37,8 +45,12 @@ import ch.lkmc.chessandcocoa.coach.teach.TeachingPolicy
 /** A step's new record and the teaching event to show, if any. */
 data class StepResult(val record: GameRecord, val event: TeachingEvent?)
 
+/** A judged try at a practice position. [advice] is the habit to take from it, worded for the player. */
+data class PracticeStep(val record: GameRecord, val event: TeachingEvent?, val result: PracticeResult, val advice: String)
+
 /**
- * The coach's public face: the only API the app's session layer uses.
+ * The coach's public face: with [Practice], which decides what is worth
+ * repeating and when, the only API the app's session layer uses.
  * Stateless; every call takes a [GameRecord] and returns a new one with a
  * bumped revision, so the caller can drop results for stale revisions (R11).
  *
@@ -102,17 +114,71 @@ class Coach(searcher: Searcher, private val budgets: AnalystBudgets = AnalystBud
         preferences: ExperiencePreferences,
         nowMillis: Long,
     ): StepResult {
+        val prior = record.lastDecision
+        val priorPlan = prior?.plan?.let { snapshot -> record.episodes.firstOrNull { it.episodeId == snapshot.episodeId } }
+            ?.takeIf { it.status == PlanStatus.ACTIVE }
+        return judge(record, move, prior, priorPlan, preferences, nowMillis) { _, claims -> claims }
+    }
+
+    /** The position of [card] as a record of its own. Nobody replies in it, so its difficulty does not matter. */
+    fun practice(card: PracticeCard, gameId: String, nowMillis: Long): GameRecord =
+        newGame(gameId, card.side, Difficulty.STEADY, seed = 0, nowMillis, card.initialFen).copy(moves = card.moves)
+
+    /**
+     * Judges [move] in the position of [card] as strictly as in a game. A
+     * better move learns what it does about the old mistake. Until then the
+     * coach says what is still wrong, but not which move is stronger.
+     */
+    suspend fun tryAgain(
+        record: GameRecord,
+        card: PracticeCard,
+        move: Move,
+        preferences: ExperiencePreferences,
+        nowMillis: Long,
+    ): PracticeStep {
+        val step = judge(record, move, prior = null, priorPlan = null, preferences, nowMillis) { assessment, claims ->
+            if (Practice.result(card, assessment) != PracticeResult.SOLVED) return@judge claims.mapNotNull(Practice::withoutAnswer)
+            // There is no game here to win.
+            claims.filterNot { it is Claim.GameOver && it.winner != null } + improvement(record.game, move, card)
+        }
+        return PracticeStep(
+            record = step.record,
+            // The habit belongs to the position and stays the same however the try went.
+            event = step.event?.copy(habit = null),
+            result = Practice.result(card, step.record.assessments.last()),
+            advice = Renderer.advice(card.habit),
+        )
+    }
+
+    /** When the board does not show what stops my old idea, the analyst tries it again. */
+    private suspend fun improvement(parent: Game, move: Move, card: PracticeCard): Claim.ImprovesOn {
+        val improvement = Improvement(parent, move, card.played, card.flaw)
+        return improvement.claim(retry = improvement.toRetry?.let { assessor.bestLine(parent.play(move), it) }.orEmpty())
+    }
+
+    /** The last try in full, with the stronger move that [tryAgain] held back. */
+    fun answer(record: GameRecord): TeachingEvent? =
+        record.assessments.lastOrNull()?.let { Reviews.explain(record, it) }?.copy(habit = null)
+
+    private suspend fun judge(
+        record: GameRecord,
+        move: Move,
+        prior: DecisionRecord?,
+        priorPlan: PlanInstance?,
+        preferences: ExperiencePreferences,
+        nowMillis: Long,
+        choose: suspend (MoveAssessment, List<Claim>) -> List<Claim>,
+    ): StepResult {
         require(record.isHumanTurn) { "Not the human's turn" }
         val parent = record.game
         require(parent.current.isLegal(move)) { "Illegal move: ${move.uci}" }
 
-        val prior = record.lastDecision
-        val priorPlan = prior?.plan?.let { snapshot -> record.episodes.firstOrNull { it.episodeId == snapshot.episodeId } }
-            ?.takeIf { it.status == PlanStatus.ACTIVE }
         val ply = parent.ply
-
         val assessment = assessor.assess(parent, move, prior, priorPlan, record.difficulty.planWindowCp, record.assistedAt(ply))
-        val claims = ClaimVerifier.verified(ClaimBuilder.forHumanMove(parent, assessment, prior, priorPlan, emptyList()), parent.play(move))
+        val claims = ClaimVerifier.verified(
+            choose(assessment, ClaimBuilder.forHumanMove(parent, assessment, prior, priorPlan, emptyList())),
+            parent.play(move),
+        )
         val label = moveLabel(parent.current, move)
         val event = TeachingPolicy.select(claims, preferences, "e-${record.branchId}-$ply", ply + 1, record.revision + 1, label)
 

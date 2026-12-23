@@ -41,14 +41,27 @@ final class GameFiles: Storage {
 
     func readGame(id: String) -> String? {
         guard UUID(uuidString: id) != nil else { return nil }
-        return try? String(contentsOf: folder.appending(path: id + ".json"), encoding: .utf8)
+        return read(id + ".json")
     }
 
     func writeGame(id: String, contents: String) -> Bool {
         guard UUID(uuidString: id) != nil else { return false }
+        return write(contents, to: id + ".json")
+    }
+
+    // Without the extension of a game, so it is never listed as one.
+    func readPractice() -> String? { read("practice") }
+
+    func writePractice(contents: String) -> Bool { write(contents, to: "practice") }
+
+    private func read(_ name: String) -> String? {
+        try? String(contentsOf: folder.appending(path: name), encoding: .utf8)
+    }
+
+    private func write(_ contents: String, to name: String) -> Bool {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try contents.write(to: folder.appending(path: id + ".json"), atomically: true, encoding: .utf8)
+            try contents.write(to: folder.appending(path: name), atomically: true, encoding: .utf8)
             return true
         } catch {
             return false

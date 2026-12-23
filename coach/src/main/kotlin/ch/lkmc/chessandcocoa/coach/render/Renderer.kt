@@ -17,6 +17,9 @@ import ch.lkmc.chessandcocoa.coach.plan.PlanFamily
 import ch.lkmc.chessandcocoa.coach.plan.PlanInstance
 import ch.lkmc.chessandcocoa.coach.plan.Subgoal
 import ch.lkmc.chessandcocoa.coach.plan.TransitionReason
+import ch.lkmc.chessandcocoa.coach.tactics.Replies
+import ch.lkmc.chessandcocoa.coach.tactics.ReplyEffect
+import ch.lkmc.chessandcocoa.coach.tactics.ReplyFate
 
 /** Whether numeric detail may appear (Section 4.4: off by default). */
 enum class NumberDetail { HIDDEN, SHOWN }
@@ -111,6 +114,7 @@ object Renderer {
         is Claim.MissedWin -> missedWin(claim)
         is Claim.StrongReply -> strongReply(claim)
         is Claim.PrincipleMissed -> principle(claim)
+        is Claim.ImprovesOn -> improvesOn(claim)
         is Claim.WinsMaterial -> "You win my ${name(claim.captured)} on ${claim.square}."
         is Claim.StopsMateThreat -> "Your move stops ${claim.threatSan}, which would have been checkmate."
         is Claim.MoveQuality -> quality(claim, numbers)
@@ -151,7 +155,7 @@ object Renderer {
 
     private fun exposes(claim: Claim.ExposesPiece): String {
         val piece = "${name(claim.piece)} on ${claim.square}"
-        val capture = if (claim.undefended) "I can take it with ${claim.captureSan}." else "I can win it with ${claim.captureSan}."
+        val capture = "I can ${if (claim.undefended) "take" else "win"} it ${taking(claim.continuation)}."
         val consequence = claim.reason?.let { exposed(claim, it) } ?: when {
             claim.alreadyExposed -> "Your $piece was already in danger, and this move didn’t save it. $capture"
             claim.undefended -> "That move left your $piece undefended. $capture"
@@ -171,9 +175,13 @@ object Renderer {
         val comparison = claim.continuation?.takeIf { claim.category != QualityCategory.BEST }?.let { line ->
             val move = line.moves.singleOrNull() ?: return@let null
             val before = Position.fromFen(line.startFen)
-            val played = claim.played?.let { ClaimVerifier.effect(before, it) }
-            val benefit = ClaimVerifier.effect(before, move)?.let { benefit(it, coach = before.sideToMove.opposite, played) } ?: return@let null
-            if (before.san(move) == claim.bestSan) " It $benefit." else null
+            val change = ClaimVerifier.effect(before, move)?.takeIf { before.san(move) == claim.bestSan } ?: return@let null
+            val benefit = benefit(change, coach = before.sideToMove.opposite, claim.played?.let { ClaimVerifier.effect(before, it) })?.let { " It $it." }
+            val met = claim.reply?.let { met(it, before, claim.played!!, move, Tense.HINDSIGHT) }?.let { " After it, $it." }
+            // The note is about the reply, so what becomes of it comes first. A move that forces matters speaks for itself, and a check that is gone says least.
+            val isForcing = change.captured != null || change.checkers.isNotEmpty() || change.mateThreat != null
+            val isPlainCheck = claim.reply?.let { it.effect == ReplyEffect.PLAIN && Replies.fate(before, claim.played!!, move, it) == ReplyFate.HARMLESS } == true
+            if (isForcing || isPlainCheck) benefit ?: met else met ?: benefit
         }.orEmpty()
         return when (claim.category) {
             QualityCategory.BEST -> if (claim.playedWasBest) "That is the move I would have chosen too." else "That is as strong as any move here."
@@ -246,7 +254,7 @@ object Renderer {
     fun moveLabel(fullmoveNumber: Int, whiteMoved: Boolean, san: String): String =
         if (whiteMoved) "$fullmoveNumber. $san" else "$fullmoveNumber... $san"
 
-    private const val READABLE_PLIES = 5
+    internal const val READABLE_PLIES = 5
 
     private fun pawns(cp: Int): String {
         val tenths = (cp + 5) / 10

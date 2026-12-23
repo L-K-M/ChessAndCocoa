@@ -30,9 +30,11 @@ internal fun Renderer.effect(effect: MoveEffect, coach: Side): String = with(eff
  */
 internal fun Renderer.benefit(effect: MoveEffect, coach: Side, played: MoveEffect?): String? = with(effect) {
     if (after.isCheckmate()) return effect(this, coach)
-    // Every legal move gets the king out of check.
+    // Every legal move gets the king out of check, and which square it is blocked on is not the point.
+    fun MoveEffect.blocks() = before.isCheck() && piece != PieceType.KING && captured == null
     val stepsAway = before.isCheck() && piece == PieceType.KING && captured == null
-    val action = action(this, coach)?.takeUnless { stepsAway || it == played?.let { other -> action(other, coach) } }
+    val action = action(this, coach)
+        ?.takeUnless { stepsAway || blocks() && played?.blocks() == true || it == played?.let { other -> action(other, coach) } }
     // Queens and rooks look at the center from anywhere, which decides little.
     val foothold = center.takeIf { checkers.isEmpty() && (piece == PieceType.PAWN || piece == PieceType.KNIGHT || piece == PieceType.BISHOP) }
     val mate = mateThreat?.takeIf { it != played?.mateThreat }?.let { "threatens checkmate on $it" }
@@ -102,7 +104,7 @@ private fun Renderer.change(
     if (develops && played?.develops != true) return "brings the ${name(piece)} off the back rank" + (control?.let { " and covers $it" } ?: "")
     if (control != null) return "adds control of $control in the center"
     closedBishop?.takeIf { it != played?.closedBishop }?.let { return "closes the diagonal of ${unit(it)}" }
-    if (opensFile && !(played?.opensFile == true && played.move.to.file == move.to.file)) return "puts the rook on the open ${move.to.name.first()}-file"
+    if (opensFile && captured == null && !(played?.opensFile == true && played.move.to.file == move.to.file)) return "puts the rook on the open ${move.to.name.first()}-file"
     null
 }
 

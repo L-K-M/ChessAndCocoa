@@ -21,6 +21,7 @@ import ch.lkmc.chessandcocoa.coach.teach.HintLevel
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.coach.teach.Tone
 import ch.lkmc.chessandcocoa.data.GameStore
+import ch.lkmc.chessandcocoa.data.PracticeStore
 import ch.lkmc.chessandcocoa.data.PreferencesStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -508,7 +509,8 @@ class GameSessionTest {
 
     private fun session(seed: Long = 1L): GameSession {
         val context = RuntimeEnvironment.getApplication()
-        return GameSession(Coach(Searcher(analyst)), GameStore(directory), PreferencesStore(context), scope, seeds = { seed })
+        val book = PracticeBook(PracticeStore(File(directory, "practice")), scope, keepPractice = true)
+        return GameSession(Coach(Searcher(analyst)), GameStore(directory), PreferencesStore(context), scope, book, seeds = { seed })
     }
 
     private suspend fun awaitPhase(session: GameSession, phase: Phase): SessionState =

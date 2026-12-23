@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class QualityCategory { BEST, GOOD, INACCURACY, MISTAKE, BLUNDER }
 
-/** FULL when the played move was compared in one search; REDUCED when separate searches disagreed. */
+/** REDUCED when separate searches rate the played move above the best one, FULL otherwise. */
 @Serializable
 enum class Confidence { FULL, REDUCED }
 

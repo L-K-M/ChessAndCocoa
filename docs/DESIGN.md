@@ -9,9 +9,9 @@ Each layer talks only to the one directly below it. The UI never runs chess rule
 ```text
 app        ui/ (Compose screens)
              |  intents, StateFlow<SessionState>
-           session/ (GameSession: revisions, cancellation, persistence)
+           session/ (GameSession: revisions, cancellation, persistence; PracticeBook)
              |                         \
-coach      game/Coach (facade)        data/ (GameStore, PreferencesStore)
+coach      game/Coach (facade)        data/ (GameStore, PracticeStore, PreferencesStore)
              |
            decide/  assess/  plan/  evidence/  teach/  render/  facts/  analysis/
              |                                                   |
@@ -68,16 +68,16 @@ The third and fourth families address experiment E3's coverage gap. A plan appli
 
 [`MoveAssessor`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/assess/MoveAssessor.kt) runs two independent axes (R3):
 
-- **Quality**: the analyst's root search of the player's decision (started while the player thinks), the played move from the same search or a restricted search at the same budget, and mate-aware categories. A restricted search that rates the move above the best one lowers confidence instead of hiding the conflict.
+- **Quality**: the analyst's root search of the player's decision (started while the player thinks), with mate-aware categories. Its three lines share its nodes, which is enough to call the played move good but [not to call it weak](experiments/2026-12-23-explanations.md#was-the-move-weak-at-all). A move that looks weak there, or is not listed, gets a search of its own at the same budget. If only that one finds the move good, the best move and the played one each get a search twice as long, and those decide. A separate search that rates the played move above the best one lowers confidence instead of hiding the conflict.
 - **Plan impact**: [`PlanImpactAssessor`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/assess/PlanImpactAssessor.kt) compares the played move with a reference move from the same parent position: the best move that does not address the plan. A move that ignores the plan gets `ALLOWS`; otherwise the policy's result after both moves decides `PREVENTS`, `DELAYS`, `FORCES_ADAPTATION`, `REDUCES_BENEFIT` or `ENABLES_OR_ACCELERATES`. A plan already failing after the reference yields "no supported material effect".
 
 ### Why a move was weaker
 
 A grade alone teaches little. For a weaker move the assessor therefore looks for the reason, in this order:
 
-1. **What it lost, allowed or missed.** [`Tactics`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/tactics/Tactics.kt) replays the analyst's line with the rules and finds where material or the king falls, then the idea that made it work: an unguarded piece, a bad trade, a fork, pin, skewer, discovered attack or double threat, a trapped piece, an overloaded, deflected or removed guard, a mating pattern, a promotion. A win without a nameable idea is shown only when the line is short enough to follow. A piece that falls after the better move too is not held against the played one.
+1. **What it lost, allowed or missed.** [`Tactics`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/tactics/Tactics.kt) replays the analyst's line with the rules and finds where material or the king falls, then the idea that made it work: an unguarded piece, a bad trade, a fork, pin, skewer, discovered attack or double threat, a trapped piece, an overloaded, deflected or removed guard, a mating pattern, a promotion or a pawn that can no longer be stopped. A win without a nameable idea is shown only when the line is short enough to follow. A piece that falls or a pawn that promotes after the better move too is not held against the played one, and neither is an idea too small to account for the loss.
 2. **What let it happen.** [`Reasons`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/tactics/Reasons.kt) compares the board before and after the move: the threat was already there, the piece stepped into it, a guard left, a line opened, a guard or an escape square was blocked, or the capture cost too much. Seeing the same moves on the board before is not enough to call a threat old, because the player may have had an answer that the move gave up. Unless the threat is a single capture or a checkmate in one, a short search lets the player pass and the opponent start the same way, and the reason keeps that line as its evidence. The note then says what the better move does about the threat. The same comparison explains a strong reply: the moved piece may have been guarding the square the reply lands on.
-3. **What the best reply achieves**, when nothing falls at once: [`Replies`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/tactics/Replies.kt) recognises a mate threat, a gain of time, a pin, lost castling, doubled pawns and trades that help the side ahead. A few opening and pawn principles come last.
+3. **What the best reply achieves**, when nothing falls at once: [`Replies`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/tactics/Replies.kt) recognises a mate threat, a gain of time, a pin, lost castling, doubled pawns and trades that help the side ahead. When the board shows it, the note adds what the stronger move does about that reply: it cannot be played any more, it loses the piece that plays it, or it no longer does what made it strong. A few opening and pawn principles come last.
 
 When none of this applies, the coach names the stronger move and, if there is one, an effect on the board that the played move lacks. A plain check or an attack on a well-guarded piece is not offered as a reason. In a game that is won or lost either way it says nothing unless something concrete was lost or missed: a small difference in the engine's score, or a mate more than three moves off, is no lesson there.
 
@@ -105,6 +105,16 @@ Hints use the existing full-strength search. The first checks immediate danger a
 
 The tests cover board facts, legal variations and interaction. Whether players transfer these ideas to a new position still needs a learner study.
 
+### Practice
+
+Recalling something fixes it in memory better than [reading it again](https://pubmed.ncbi.nlm.nih.gov/16507066/), and the longer it should last, [the longer the best pause](https://pubmed.ncbi.nlm.nih.gov/16719566/) before recalling it. Both findings come from people learning texts and word lists, not chess.
+
+[`Practice`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/teach/Practice.kt) keeps up to three clear mistakes from each game that ends or gives way to a new one. A mistake is clear when the analyst is sure of it, the game was still open and the coach can name a habit that would have helped. The worst come first, and different habits before the same one twice. A move that was taken back counts too. Home then offers up to five positions at a time. Each returns after a day, then after 3, 7 and 21 days, and is done once solved after the last pause. Only a first try without a hint, on a day the position was due, counts as solved. A miss or a hint starts the pauses again. There are no scores, streaks or reminders, and no level is inferred (concept Section 15.3).
+
+A try gets the same assessment as a move in a game, and any good move solves the position. The coach then answers in terms of the old mistake: what the new move does about the idea that mistake allowed or about my strong reply to it, or that the missed win is found. The claim, [`ImprovesOn`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/evidence/Claims.kt), carries what was wrong with the old move, and [`Improvement`](../coach/src/main/kotlin/ch/lkmc/chessandcocoa/coach/evidence/Improvement.kt) works out from the board what the new one does about it. When the board alone does not show why my idea stopped working, one more search plays it again after the new move: "If I try b2 now, you can take my bishop with Kxc2." The verifier builds the claim again from its own evidence and drops it when anything differs. After a weaker try the coach says what is still wrong or what I could answer. The stronger move, its arrow and the comparison wait until the player has found it or asks for the answer. The panel also leaves out what my last move changed, because noticing that is part of the task.
+
+Practice runs in a second `GameSession` without a game store, so it never touches the game in progress. [`PracticeBook`](../app/src/main/kotlin/ch/lkmc/chessandcocoa/session/PracticeBook.kt) owns the positions and writes them to one file in the app's private storage. Turning off **Bring back your mistakes** deletes them.
+
 ### Interface
 
 The standard board and promotion chooser use porcelain and espresso ceramic
@@ -121,7 +131,7 @@ prompts and asset rebuild commands are in
 
 The visual direction (concept Section 4.5) is "evening study": cream paper and cocoa ink by day, deep cocoa surfaces in the evening, following the system setting. All Compose colour lives in [`ui/theme`](../app/src/main/kotlin/ch/lkmc/chessandcocoa/ui/theme/Color.kt): every Material 3 role is set in both themes, and board and mark colours sit in `CocoaColors`. The window background in `res/values*/colors.xml` repeats the paper tone, because the platform theme cannot read Compose colours. Four accents carry fixed meanings: sage for guidance (selection, legal moves, "Show me why"), honey for the last move and hints, terracotta for check and serious news, and mulberry for teaching targets and threats. Fraunces sets headings and Atkinson Hyperlegible Next, drawn for low-vision readers, sets body text and notation.
 
-The board's size depends only on the window, so coaching never moves it. During the player's turn, tapping any piece selects it and shows its attackers and defenders in the panel and on the board. Reading these relationships does not count as a hint. Landscape and wide, near-square windows place coaching beside the board; tall windows stack it below. A board position setting places the board on the left (the default) or the right in those layouts. A note on a weaker move holds everything about it: the idea's name, the reason, the habit, "Show me why" and the comparison with the coach's choice, marked with the same dashed arrow as on the board. Other moves keep the comparison as a line of its own. Tapping feedback or "Show me why" replays its evidence on the main board, under a sage frame and a banner saying the game is unchanged; Back to game or system Back restores play. Piece marks follow their participants through captures; arrows and text describe the next move. An exposed-piece explanation can compare the capture with a stronger alternative that enables a recapture, checked on both branches and labeled as conditional. The last move slides into place only when the shown position advanced by exactly one move within the same line. Screen readers reach the status, coaching and actions before the board's 64 labelled squares.
+The board's size depends only on the window, so coaching never moves it. During the player's turn, tapping any piece selects it and shows its attackers and defenders in the panel and on the board. Reading these relationships does not count as a hint. Landscape and wide, near-square windows place coaching beside the board; tall windows stack it below. A board position setting places the board on the left (the default) or the right in those layouts. A note on a weaker move holds everything about it: the idea's name, the reason, the habit, "Show me why" and the comparison with the coach's choice, marked with the same dashed arrow as on the board. Other moves keep the comparison as a line of its own. Tapping feedback or "Show me why" replays its evidence on the main board, under a sage frame and a banner saying the game is unchanged; Back to game or system Back restores play. Piece marks follow their participants through captures; arrows and text describe the next move. An exposed-piece explanation can compare the capture with a stronger alternative that enables a recapture, checked on both branches and labeled as conditional. The review opens with the one habit that would have helped most, as long as a clear mistake or two smaller ones point to it, and offers another try at each clear mistake. The last move slides into place only when the shown position advanced by exactly one move within the same line. Screen readers reach the status, coaching and actions before the board's 64 labelled squares.
 
 ## 5. Measured results
 
@@ -137,7 +147,7 @@ The [Gentle strength reduction](experiments/2026-10-16-gentle-calibration.md) th
 
 Letting Gentle [test two plans per decision](experiments/2026-10-18-gentle-two-plans.md) raised plan moves from 5.0% to 6.3% of its decisions and dropped specificity below target, so it still tests one.
 
-[Reasons instead of grades](experiments/2026-12-23-explanations.md) measured feedback on real moves by players rated below 1300. On 300 moves that were not used to write the rules, the share of weak moves with a concrete reason rose from 22% to 55%, and 67% among the notes shown. An independent script confirmed every sentence of these notes on the board, and all but 8 of 5,967 about the mistakes that lead into 1,680 puzzles. Whether players learn more from them is untested.
+[Reasons instead of grades](experiments/2026-12-23-explanations.md) measured feedback on real moves by players rated below 1300. On 300 moves that were not used to write the rules, the share of weak moves with a concrete reason rose from 22% to 54%, and 66% among the notes shown. An independent script confirmed every sentence of these notes on the board, and all but 8 of 5,942 about the mistakes that lead into 1,680 puzzles. When the clear mistakes among the moves were practiced, the coach commented on all but 7 of 105 tries that fell short and never named the stronger move. Whether players learn more from the notes or from practice is untested.
 
 ## 6. Requirement traceability
 
@@ -152,17 +162,17 @@ Letting Gentle [test two plans per decision](experiments/2026-10-18-gentle-two-p
 | R7 continuity and narrated transitions | `Planner.revalidate`, transitions in records, `PlanTransitionClaim`, review episodes | `PlanTemplateTest.revalidationClosesAnEpisodeWhoseKingMovedAway` |
 | R8 abstain without support | Claims without evidence are not built or are dropped by the verifier | `CoachGameTest` |
 | R9 analyst independent of difficulty | `AnalystBudgets` versus `Difficulty.selectionNodes` | `CoachGameTest.thePlayersMateBlunderGetsTheSameAssessmentOnGentleAndKeen` |
-| R10 learning through play | Untimed games, nonmodal cards, hints and "Show me why" on demand | Screenshot tests |
+| R10 learning through play | Untimed games, nonmodal cards, hints and "Show me why" on demand; practice from the player's own games | Screenshot tests, `PracticeTest`, `PracticeSessionTest` |
 | R11 results tied to a revision | `GameRecord.revision`; the session drops stale results and cancelled jobs | `GameSessionTest.aTakebackDiscardsTheOpponentsStaleAnswer` |
 | R12 test correctness and faithfulness | Perft and python-chess fixtures, fixture tests, decision invariants, harness | All suites |
-| R13 cozy behaviour | No clock, no nagging, explicit takeback, resume, review | `GameSessionTest`, screenshots |
+| R13 cozy behaviour | No clock, no nagging, explicit takeback, resume, review; practice waits on the home screen and can be turned off | `GameSessionTest`, `AppTest`, screenshots |
 | R14 readable and accessible | Every square is a labelled button with state text; marks use shapes; no sound or motion needed | Screenshot tests use the accessibility labels to play |
 | R15 warmth separate from judgment | Wording only renders claims; tone never changes a claim | `ScholarFixtureTest` exact wording check |
 
 ## 7. Open items
 
 - **Phone latency, battery and heat** (E4) need real devices. Budgets live in `AnalystBudgets` and `Difficulty`.
-- **Learner pilot** (E5) and Maia-2 replies (E2, E3) were not run.
+- **Learner pilot** (E5) and Maia-2 replies (E2, E3) were not run. The choice of positions for practice and their pauses are untested too.
 - **Licensing review**: qualified review of the ODbL question for Stockfish's network before public release (concept Section 14.4).
 - **Naming clearance** for "Chess & Cocoa" before public release.
 - **Translations**: UI strings are resources; the coach's templates are English only.

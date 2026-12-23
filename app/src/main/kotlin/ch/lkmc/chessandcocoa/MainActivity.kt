@@ -7,13 +7,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.lkmc.chessandcocoa.coach.decide.Difficulty
+import ch.lkmc.chessandcocoa.coach.teach.PracticeCard
 import ch.lkmc.chessandcocoa.nativeengine.EngineStatus
 import ch.lkmc.chessandcocoa.ui.about.AboutScreen
 import ch.lkmc.chessandcocoa.ui.about.LegalDocument
@@ -29,7 +33,7 @@ import ch.lkmc.chessandcocoa.ui.settings.SettingsScreen
 import ch.lkmc.chessandcocoa.ui.theme.CocoaTheme
 
 /** Top-level destinations; a handful of screens needs no navigation library. */
-enum class Screen { HOME, GAME, REVIEW, SETTINGS, ABOUT, LICENSE, NOTICES }
+enum class Screen { HOME, GAME, REVIEW, PRACTICE, SETTINGS, ABOUT, LICENSE, NOTICES }
 
 class MainActivity : ComponentActivity() {
 
@@ -44,10 +48,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(container: AppContainer) {
+internal fun App(container: AppContainer) {
     val session = container.session
     val state by session.state.collectAsStateWithLifecycle()
     val engine by container.engine.status.collectAsStateWithLifecycle()
+    val kept by container.book.cards.collectAsStateWithLifecycle()
+    var practiceDue by remember { mutableIntStateOf(0) }
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var previous by rememberSaveable { mutableStateOf(Screen.HOME) }
     var choosingGame by rememberSaveable { mutableStateOf(false) }
@@ -57,11 +63,39 @@ private fun App(container: AppContainer) {
         screen = next
     }
 
+    fun practice(cards: List<PracticeCard>) {
+        container.practice.startPractice(cards)
+        go(Screen.PRACTICE)
+    }
+
+    // Positions come due while the app is away, so count them again when it is back.
+    LifecycleResumeEffect(kept, screen) {
+        practiceDue = container.book.due().size
+        onPauseOrDispose {}
+    }
+
+    // When the system has ended the app in the background, it restores the screen but not what the screen showed.
+    LaunchedEffect(Unit) {
+        val gameGone = session.state.value.record == null
+        val practiceGone = container.practice.state.value.record == null
+        when (screen) {
+            Screen.GAME -> if (gameGone) session.resume(onMissing = { screen = Screen.HOME })
+            Screen.SETTINGS -> if (gameGone) previous = Screen.HOME
+            Screen.REVIEW -> if (gameGone) screen = Screen.HOME
+            Screen.PRACTICE -> if (practiceGone) screen = Screen.HOME
+            else -> Unit
+        }
+    }
+
+    val leavePractice = { screen = if (previous == Screen.REVIEW) Screen.REVIEW else Screen.HOME }
+
     BackHandler(enabled = screen != Screen.HOME) {
-        screen = when (screen) {
-            Screen.LICENSE, Screen.NOTICES -> Screen.ABOUT
-            Screen.REVIEW, Screen.SETTINGS -> if (previous == Screen.GAME) Screen.GAME else Screen.HOME
-            else -> Screen.HOME
+        when (screen) {
+            Screen.LICENSE, Screen.NOTICES -> screen = Screen.ABOUT
+            Screen.REVIEW -> screen = Screen.GAME
+            Screen.SETTINGS -> screen = if (previous == Screen.GAME) Screen.GAME else Screen.HOME
+            Screen.PRACTICE -> leavePractice()
+            else -> screen = Screen.HOME
         }
     }
 
@@ -77,7 +111,9 @@ private fun App(container: AppContainer) {
                 onNewGame = { side, difficulty -> session.newGame(side, difficulty); go(Screen.GAME) },
                 onSettings = { go(Screen.SETTINGS) },
                 onAbout = { go(Screen.ABOUT) },
+                onPractice = { practice(container.book.due()) },
             ),
+            practiceDue = practiceDue,
         )
         Screen.GAME -> GameScreen(
             session,
@@ -93,9 +129,18 @@ private fun App(container: AppContainer) {
             val record = state.record
             val review = remember(record) { session.review() }
             if (record != null && review != null) {
-                ReviewScreen(review, ReviewContext(record.humanSide, record.difficulty, onNewGame = { choosingGame = true }, onBack = { screen = Screen.GAME }))
+                val context = ReviewContext(
+                    humanSide = record.humanSide,
+                    difficulty = record.difficulty,
+                    onNewGame = { choosingGame = true },
+                    onBack = { screen = Screen.GAME },
+                    onTryAgain = { ply -> session.practiceCard(ply)?.let { practice(listOf(it)) } },
+                    comingBack = kept.count { it.gameId == record.gameId },
+                )
+                ReviewScreen(review, context)
             }
         }
+        Screen.PRACTICE -> GameScreen(container.practice, GameNavigation(onBack = leavePractice))
         Screen.SETTINGS -> SettingsScreen(state.preferences, session::updatePreferences, onBack = { screen = if (previous == Screen.GAME) Screen.GAME else Screen.HOME })
         Screen.ABOUT -> AboutScreen(onOpen = { go(if (it == LegalDocument.GPL) Screen.LICENSE else Screen.NOTICES) }, onBack = { screen = Screen.HOME })
         Screen.LICENSE -> LegalTextScreen(LegalDocument.GPL, onBack = { screen = Screen.ABOUT })

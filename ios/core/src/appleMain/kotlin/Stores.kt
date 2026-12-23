@@ -3,12 +3,16 @@ package ch.lkmc.chessandcocoa.data
 
 import ch.lkmc.chessandcocoa.coach.game.GameRecord
 import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
+import ch.lkmc.chessandcocoa.coach.teach.Practice
+import ch.lkmc.chessandcocoa.coach.teach.PracticeCard
 import kotlinx.serialization.json.Json
 
 interface Storage {
     fun savedGames(): List<String>
     fun readGame(id: String): String?
     fun writeGame(id: String, contents: String): Boolean
+    fun readPractice(): String?
+    fun writePractice(contents: String): Boolean
     var preferences: String?
 }
 
@@ -29,6 +33,14 @@ class GameStore(private val storage: Storage) {
             json.decodeFromString(GameRecord.serializer(), text).takeIf { it.gameId == id && it.outcome == null }
         }.getOrNull()
     }.firstOrNull()
+}
+
+class PracticeStore(private val storage: Storage) {
+    fun load(): List<PracticeCard> = storage.readPractice()?.let(Practice::decode).orEmpty()
+
+    fun save(cards: List<PracticeCard>) {
+        check(storage.writePractice(Practice.encode(cards)))
+    }
 }
 
 class PreferencesStore(private val storage: Storage) {

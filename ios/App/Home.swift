@@ -33,6 +33,16 @@ struct Home: View {
                     .overlay(Capsule().stroke(model.state.canContinue ? Color.border : .clear))
                     .disabled(model.engine == .failed)
 
+                    if !model.due.isEmpty {
+                        Button { model.startPractice(model.due) } label: {
+                            Label(model.due.count == 1 ? "Practice 1 position from your games" : "Practice \(model.due.count) positions from your games",
+                                  systemImage: "arrow.uturn.backward")
+                        }
+                        .buttonStyle(CocoaButton(fill: .surface, text: .cocoa))
+                        .overlay(Capsule().stroke(Color.border))
+                        .disabled(model.engine != .ready)
+                    }
+
                     if model.engine == .starting {
                         ProgressView("Warming up the chess engine…").frame(maxWidth: .infinity)
                     } else if model.engine == .failed {
@@ -51,6 +61,7 @@ struct Home: View {
         }
         .background(Color.page.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .onAppear(perform: model.countDue)
     }
 
     @ViewBuilder private var links: some View {

@@ -42,6 +42,21 @@ enum class ReplyEffect {
 @Serializable
 data class Reply(val effect: ReplyEffect, val line: List<Move>, val square: Square)
 
+/** What a better move does to a [Reply] that was strong against another one. */
+enum class ReplyFate {
+    /** It can no longer be played, or no longer takes what it took. */
+    IMPOSSIBLE,
+
+    /** The piece that plays it would be lost. */
+    FALLS,
+
+    /** It can be played, but no longer does what made it strong. */
+    HARMLESS,
+
+    /** The piece it hit is only there after the other move. */
+    MISSES,
+}
+
 /** Reads what the side to move achieves with the first move of a line. Pure, so claims can derive it again. */
 object Replies {
 
@@ -68,12 +83,91 @@ object Replies {
         return Reply(ReplyEffect.PLAIN, listOf(reply), reply.to)
     }
 
+    /**
+     * What has become of [reply], read after [played], now that [better] is
+     * played instead. Null when it still works, or the board does not tell.
+     */
+    fun fate(before: Position, played: Move, better: Move, reply: Reply): ReplyFate? {
+        if (!before.isLegal(better)) return null
+        val strike = reply.line.first()
+        val wrong = before.play(played)
+        val right = before.play(better)
+        // A check only puts the reply off.
+        if (right.isCheck()) return null
+
+        val target = target(before, played, better, reply)
+        val takesMoved = strike.to == played.to
+        if (takesMoved || reply.effect in AIMED && reply.square == played.to && target == played.from) {
+            val recaptures = takesMoved && before.isCapture(played)
+            val hitsAtHome = !takesMoved && right.isLegal(strike) && works(right.play(strike), reply.effect, target)
+            return if (recaptures || hitsAtHome) null else ReplyFate.MISSES
+        }
+
+        val taken = wrong.capturedPiece(strike)
+        val takes = if (right.isLegal(strike)) right.capturedPiece(strike) else null
+        if (!right.isLegal(strike) || taken != null && takes == null) return ReplyFate.IMPOSSIBLE
+        if (takes != taken) return null
+        if (right.see(strike) < 0 && wrong.see(strike) >= 0) return if (capture(right, strike) != null) ReplyFate.FALLS else null
+        val lost = works(wrong.play(strike), reply.effect, reply.square) && !works(right.play(strike), reply.effect, target)
+        return if (lost) ReplyFate.HARMLESS else null
+    }
+
+    /** Whether [better] does something about [reply], more than leaving out the piece that it hit. */
+    fun isMet(before: Position, played: Move, better: Move, reply: Reply): Boolean =
+        fate(before, played, better, reply).let { it != null && it != ReplyFate.MISSES }
+
+    /** The best way to take the piece that plays [strike], when there is one that wins something and keeps it. */
+    fun capture(position: Position, strike: Move): Move? {
+        val struck = position.play(strike)
+        val given = Facts.pieceValue(position.capturedPiece(strike))
+        return struck.legalMoves()
+            .filter { struck.capturedSquare(it) == strike.to && keeps(struck, it, struck.see(it) - given) }
+            .maxByOrNull(struck::see)
+    }
+
+    /** After [back] has won [gain], the other side neither mates at once nor gets as much somewhere else. */
+    private fun keeps(struck: Position, back: Move, gain: Int): Boolean {
+        val next = struck.play(back)
+        return gain > 0 && Facts.mateInOneMoves(next).isEmpty() &&
+            next.legalMoves().none { next.capturedSquare(it) != back.to && next.see(it) >= gain }
+    }
+
+    /** Where the piece that [reply] is aimed at after [played] stands after [better]; just [Reply.square] when it is aimed at none. */
+    fun target(before: Position, played: Move, better: Move, reply: Reply): Square {
+        if (reply.effect !in AIMED) return reply.square
+        fun moved(move: Move, from: Square): Square = when {
+            from == move.from -> move.to
+            // The rook goes along to the king's other side.
+            before.isCastling(move) && from == rookHome(move) -> Square.of((move.from.file + move.to.file) / 2, from.rank)
+            else -> from
+        }
+        val stood = before.pieces(before.sideToMove).keys.firstOrNull { moved(played, it) == reply.square } ?: reply.square
+        return moved(better, stood)
+    }
+
+    private fun rookHome(castling: Move) = Square.of(if (castling.to.file > castling.from.file) 7 else 0, castling.from.rank)
+
+    /** Whether the reply that led to [struck] has this [effect] on [square]. A check leaves the threats behind it open. */
+    private fun works(struck: Position, effect: ReplyEffect, square: Square): Boolean = when (effect) {
+        ReplyEffect.THREATENS_MATE -> struck.passTurn()?.let(Facts::mateInOneMoves)?.isEmpty() != true
+        ReplyEffect.GAINS_TIME, ReplyEffect.THREATENS -> struck.passTurn()?.let { wins(it, square) } != false
+        ReplyEffect.PINS -> Lines.pinnedTo(struck, square) != null
+        ReplyEffect.DOUBLES_PAWNS -> struck.legalMoves().none { struck.capturedSquare(it) == square && struck.see(it) >= 0 && !doublesPawns(struck, it) }
+        ReplyEffect.STOPS_CASTLING -> struck.isCheck() && struck.legalMoves().all { struck.pieceAt(it.from)?.type == PieceType.KING }
+        ReplyEffect.PLAIN -> struck.isCheck()
+        ReplyEffect.TRADES_WHEN_AHEAD -> true
+    }
+
+    private fun wins(board: Position, target: Square) = board.legalMoves().any { board.capturedSquare(it) == target && gain(board, it) > 0 }
+
+    /** What [capture] wins at least, whether or not pinned pieces can take part. */
+    private fun gain(board: Position, capture: Move): Int = minOf(board.see(capture), Facts.exchange(board, capture))
+
     /** The most valuable piece that could be won after the reply, and could not before it. */
     private fun threatened(position: Position, replied: Position): Square? {
-        fun wins(board: Position, target: Square) = board.legalMoves().any { board.capturedSquare(it) == target && board.see(it) > 0 }
         val next = replied.passTurn() ?: return null
-        return next.legalMoves().filter { next.isCapture(it) && next.see(it) > 0 }
-            .sortedByDescending(next::see).mapNotNull(next::capturedSquare).firstOrNull { !wins(position, it) }
+        return next.legalMoves().filter { next.isCapture(it) && gain(next, it) > 0 }
+            .sortedByDescending { gain(next, it) }.mapNotNull(next::capturedSquare).firstOrNull { !wins(position, it) }
     }
 
     /** Effects that only show in how the reply is met. */
@@ -90,8 +184,9 @@ object Replies {
         val before = Facts.effectiveAttackers(position, answer.from, owner.opposite)
         val attacker = Facts.effectiveAttackers(replied, answer.from, owner.opposite)
             .firstOrNull { (if (it == reply.to) reply.from else it) !in before }?.let(replied::pieceAt)
-        val worthAttacking = attacker != null && Facts.isMinorOrMore(moved) &&
-            (Facts.pieceValue(moved) > Facts.pieceValue(attacker) || Facts.defenders(replied, answer.from).isEmpty())
+        // A king cannot take a guarded piece.
+        val cheaper = attacker?.type != PieceType.KING && Facts.pieceValue(moved) > Facts.pieceValue(attacker)
+        val worthAttacking = attacker != null && Facts.isMinorOrMore(moved) && (cheaper || Facts.defenders(replied, answer.from).isEmpty())
         if (worthAttacking && !replied.isCheck() && !replied.isCapture(answer)) return Reply(ReplyEffect.GAINS_TIME, line, answer.from)
 
         val taken = position.capturedPiece(reply)
@@ -99,11 +194,20 @@ object Replies {
             Facts.pieceValue(taken) == Facts.pieceValue(replied.capturedPiece(answer))
         if (!evenTrade) return null
 
-        fun pawnsOnFile(board: Position) = board.squaresOf(owner, PieceType.PAWN).count { it.file == answer.to.file }
-        if (moved.type == PieceType.PAWN && pawnsOnFile(after) > maxOf(1, pawnsOnFile(position))) return Reply(ReplyEffect.DOUBLES_PAWNS, line, answer.to)
+        if (doublesPawns(replied, answer)) return Reply(ReplyEffect.DOUBLES_PAWNS, line, answer.to)
         val behind = position.material(owner.opposite) - position.material(owner)
         return if (behind >= CLEARLY_BEHIND) Reply(ReplyEffect.TRADES_WHEN_AHEAD, line, reply.to) else null
     }
+
+    /** [move] brings a pawn onto a file that already has one of its own. */
+    internal fun doublesPawns(position: Position, move: Move): Boolean {
+        if (position.pieceAt(move.from)?.type != PieceType.PAWN || move.promotion != null) return false
+        fun onFile(board: Position) = board.squaresOf(position.sideToMove, PieceType.PAWN).count { it.file == move.to.file }
+        return onFile(position.play(move)) > maxOf(1, onFile(position))
+    }
+
+    /** Effects on the piece that stands on [Reply.square], wherever it goes. */
+    private val AIMED = setOf(ReplyEffect.GAINS_TIME, ReplyEffect.THREATENS, ReplyEffect.PINS)
 
     /** About a minor piece for a pawn. */
     private const val CLEARLY_BEHIND = 200
@@ -147,12 +251,8 @@ object Principles {
         Principle.GIVES_UP_CASTLING, Principle.LOOSENS_KING -> emptyList()
     }
 
-    private fun doublesPawns(before: Position, move: Move): Boolean {
-        fun onFile(position: Position) = position.squaresOf(before.sideToMove, PieceType.PAWN).count { it.file == move.to.file }
-        if (before.pieceAt(move.from)?.type != PieceType.PAWN || move.promotion != null) return false
-        val after = before.play(move)
-        return onFile(after) > maxOf(1, onFile(before)) && Facts.staysOn(after, move.to)
-    }
+    private fun doublesPawns(before: Position, move: Move): Boolean =
+        Replies.doublesPawns(before, move) && Facts.staysOn(before.play(move), move.to)
 
     /** Knights and bishops that have not left the back rank. */
     fun piecesAtHome(position: Position, side: Side): List<Square> =

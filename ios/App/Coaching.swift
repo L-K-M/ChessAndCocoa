@@ -50,11 +50,12 @@ struct MoveHeading: View {
 }
 
 /// The habit that would have prevented the mistake, set apart from what happened in this position.
-struct NextTime: View {
-    let advice: String
+struct Advice: View {
+    var label: LocalizedStringKey = "Next time:"
+    let text: String
 
     var body: some View {
-        Text("\(Text("Next time:").bold()) \(advice)").font(.reading(16))
+        Text("\(Text(label).bold()) \(text)").font(.reading(16))
     }
 }
 
@@ -140,9 +141,14 @@ struct CoachPanel: View {
 
         if let first = state.events.first {
             VStack(alignment: .leading, spacing: 8) {
-                ViewThatFits(in: .horizontal) {
-                    HStack { heading(first); Spacer(); hideButton }
-                    VStack(alignment: .leading, spacing: 4) { heading(first); hideButton }
+                if state.practice == nil {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { heading(first); Spacer(); hideButton }
+                        VStack(alignment: .leading, spacing: 4) { heading(first); hideButton }
+                    }
+                } else {
+                    // In practice the explanation is the point, so there is nothing to hide.
+                    heading(first).padding(.top, 6)
                 }
                 ForEach(state.events, id: \.id) { event in
                     if event.id != first.id { heading(event) }
@@ -150,13 +156,18 @@ struct CoachPanel: View {
                 }
             }.padding(.horizontal, 14).padding(.vertical, 8)
                 .background(Color.surface, in: .rect(cornerRadius: 16))
+        } else if let advice = state.practice?.advice {
+            Advice(label: "Remember:", text: advice)
         }
         if let reading = state.reading, state.preferences.commentary != .quiet,
            !hidden, state.hint == nil, selection == nil {
-            Text(reading.question)
-            ForEach(reading.changes, id: \.self) { Text($0).font(.reading(16)) }
+            // Seeing what my last move did is half of a practice position, so there it takes a hint to be told.
+            if state.practice == nil {
+                Text(reading.question)
+                ForEach(reading.changes, id: \.self) { Text($0).font(.reading(16)) }
+            }
             Text(reading.material).font(.reading(15).bold()).foregroundStyle(Color.sage)
-            if reading.changes.isEmpty {
+            if state.practice != nil || reading.changes.isEmpty {
                 Text("Tap a piece to see its attackers and defenders.").font(.reading(14))
             }
         }
@@ -182,7 +193,8 @@ struct CoachPanel: View {
         } else {
             Text(event.brief)
         }
-        if let advice = event.nextTime { NextTime(advice: advice) }
+        if let advice = event.nextTime { Advice(text: advice) }
+        if let advice = state.practice?.advice { Advice(label: "Remember:", text: advice) }
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) { actions(event, explains: explains) }
             VStack(alignment: .leading, spacing: 4) { actions(event, explains: explains) }
@@ -332,7 +344,7 @@ struct EvidencePanel: View {
                 .font(.reading(16))
         }
         ForEach(event.expanded.indices, id: \.self) { Text(event.expanded[$0]) }
-        if let advice = event.nextTime { NextTime(advice: advice) }
+        if let advice = event.nextTime { Advice(text: advice) }
     }
 
     private var start: String {

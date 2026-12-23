@@ -6,6 +6,8 @@ import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.tactics.Motif
+import ch.lkmc.chessandcocoa.coach.tactics.Replies
+import ch.lkmc.chessandcocoa.coach.tactics.ReplyEffect
 import ch.lkmc.chessandcocoa.coach.tactics.Tactic
 import ch.lkmc.chessandcocoa.coach.tactics.Tactics
 import kotlin.test.Test
@@ -217,6 +219,52 @@ class TacticsTest {
         val start = Position.fromFen("6k1/8/8/8/8/8/n7/2K1R3 w - - 0 1")
         val slow = line(start, "Kb1 Nc3+ Kb2 Na4+ Kb3 Nc5+ Kb4 Kf7 Kxc5")
         assertNull(Tactics.find(start, slow))
+    }
+
+    @Test
+    fun aPromotionGivesAPawnForANewPiece() {
+        // White has just taken the queen on a5. The new queen makes up for it, and is traded for the other one later.
+        val start = Position.fromFen("r1b1k1nr/pp4pp/2n1p3/N7/1b3B2/P1pQ4/1P3PPP/R3KB1R b KQkq - 0 14")
+        val even = assertNotNull(Tactics.find(start, line(start, "cxb2+ axb4 bxa1=Q+ Qd1 Qxd1+ Kxd1 Nxa5 bxa5"), owed = PieceType.QUEEN))
+        assertEquals(listOf(PieceType.ROOK) to listOf(PieceType.BISHOP), even.won to even.paid)
+
+        // The queens and a pair of rooks come off first, and the new queen costs the rook on d2. The pin decides, not the promotion at the end.
+        val taken = Position.fromFen("r3q1k1/P4pp1/5bp1/1Q1p4/3P1P2/6P1/3r1B1P/1R5K w - - 0 36")
+        val pin = assertNotNull(Tactics.find(taken, line(taken, "Qxe8+ Rxe8 Rb8 Rxb8 axb8=Q+ Kh7 Bg1"), owed = PieceType.ROOK))
+        assertEquals(Motif.PIN, pin.motif)
+        assertEquals(listOf(PieceType.QUEEN) to listOf(PieceType.ROOK, PieceType.PAWN), pin.won to pin.paid)
+
+        // Nothing makes up for this one.
+        val fork = find("8/5P1R/2pk1r2/3p4/8/3K4/8/8 w - - 7 67", "Rh6 Rxh6 f8=Q+ Kc7 Qxh6 d4 Qg7+")
+        assertEquals(Motif.FORK, fork.motif)
+        assertEquals(listOf(PieceType.QUEEN) to listOf(PieceType.PAWN), fork.won to fork.paid)
+    }
+
+    @Test
+    fun aPawnThatOnlyHasToWalkIsEasyToFollow() {
+        val run = find("8/6K1/8/p4k1P/1pp5/8/PP6/8 b - - 1 39", "c3 Kf8 c2 Ke8 c1=Q Kd8 Kg5")
+        assertEquals(Motif.PROMOTION, run.motif)
+        assertEquals(4, run.payoff)
+
+        // With a move of the king in between, there is more to see than a pawn that walks.
+        val start = Position.fromFen("8/6K1/8/p4k1P/1pp5/8/PP6/8 b - - 1 39")
+        assertNull(Tactics.find(start, line(start, "Kg5 Kf8 c3 Ke8 c2 Kd8 c1=Q Kd7 Kxh5")))
+    }
+
+    @Test
+    fun aKingDoesNotThreatenAGuardedPiece() {
+        // From a1 the king touches the rook on b2, but the queen on h2 guards it.
+        val start = Position.fromFen("2k5/p1p4p/1p6/5p2/3P4/1QP5/PP4rq/1K2R3 w - - 0 28")
+        val found = Tactics.find(start, line(start, "Qd5 Rxb2+ Ka1 Rxa2+ Qxa2 Qxa2+ Kxa2"))
+        assertTrue(found == null || !found.isNamed, "$found")
+    }
+
+    @Test
+    fun aPinnedPawnDoesNotHelpToWinAPiece() {
+        // The rook on g1 holds the pawn on g6, so the queens would only be traded on f5.
+        val start = Position.fromFen("r2q4/1pp3kp/p5p1/3P1B2/5b2/P1N1r3/1PQ5/3K2RR b - - 1 23")
+        val reply = assertNotNull(Replies.read(start, line(start, "Qf6 Ne2")))
+        assertTrue(reply.effect != ReplyEffect.THREATENS, "$reply")
     }
 
     @Test

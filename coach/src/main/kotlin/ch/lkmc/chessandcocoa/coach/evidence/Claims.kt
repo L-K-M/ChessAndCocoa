@@ -57,6 +57,35 @@ enum class SquareRole { TARGET, ATTACKER, DEFENDER, MOVED, THREAT }
 @Serializable
 data class MarkedSquare(val square: Square, val role: SquareRole)
 
+/** What was wrong with a move, kept so that a better one can later say what it changes. */
+@Serializable
+data class Flaw(
+    /** What it allowed. */
+    val allowed: Reason? = null,
+    /** What the best reply to it achieved, short of winning something. */
+    val reply: Reply? = null,
+    /** The win it missed. */
+    val missed: Tactic? = null,
+) {
+    companion object {
+        /** The flaw that [claims] about one move describe, the most important first. */
+        fun of(claims: List<Claim>): Flaw = Flaw(
+            allowed = claims.firstNotNullOfOrNull {
+                when (it) {
+                    is Claim.AllowsTactic -> it.reason
+                    is Claim.ExposesPiece -> it.reason
+                    is Claim.AllowsMate -> it.reason
+                    is Claim.AllowsForcedMate -> it.reason
+                    else -> null
+                }
+            },
+            // A reply that comes after a principle was not the point of the note.
+            reply = (claims.firstOrNull { it is Claim.StrongReply || it is Claim.PrincipleMissed } as? Claim.StrongReply)?.reply,
+            missed = claims.firstNotNullOfOrNull { (it as? Claim.MissedWin)?.tactic },
+        )
+    }
+}
+
 /**
  * An evidence-bearing statement, separate from its wording (Section 12.1).
  * Every subtype names its participants; the renderer turns it into text and
@@ -206,6 +235,8 @@ sealed interface Claim {
         val decided: Boolean = false,
         /** To say only what the better move does and this one does not; older saves did not record it. */
         val played: Move? = null,
+        /** The strong reply to [played], when the better move does something about it. */
+        val reply: Reply? = null,
     ) : Claim {
         override val certainty get() = Certainty.ANALYSIS_SUPPORTED
         override val disclosure get() = Disclosure.NOW
@@ -225,6 +256,34 @@ sealed interface Claim {
     ) : Claim {
         override val certainty get() = Certainty.ANALYSIS_SUPPORTED
         override val disclosure get() = Disclosure.NOW
+    }
+
+    /**
+     * In practice: [move] is better than the [earlier] one from the game. At
+     * most one of [win], [reason] and [reply] tells why, taken from the [Flaw]
+     * of the earlier move, and [continuation] shows it.
+     */
+    @Serializable
+    @SerialName("improves_on")
+    data class ImprovesOn(
+        val move: Move,
+        val earlier: Move,
+        override val marks: List<MarkedSquare>,
+        override val continuation: Continuation,
+        /** What the earlier move allowed, with what [move] does about it. */
+        val reason: Reason? = null,
+        /** What was strong against the earlier move. */
+        val reply: Reply? = null,
+        /** What the earlier move missed and [move] starts. */
+        val win: Tactic? = null,
+        /** The best line when the opponent still begins the same way. Empty when that can be ruled out on the board, or was not searched. */
+        val retry: List<Move> = emptyList(),
+    ) : Claim {
+        override val certainty get() = Certainty.ANALYSIS_SUPPORTED
+        override val disclosure get() = Disclosure.NOW
+
+        /** It says more than that [move] is better. */
+        val isExplained: Boolean get() = reason != null || reply != null || win != null
     }
 
     /** A board fact that separates the played move from [better]; not claimed to be the whole difference. */
