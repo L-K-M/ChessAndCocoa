@@ -158,7 +158,7 @@ class GameSession(
     private var lastSave: Job? = null
 
     /** One writer, first in first out: saves land in revision order. */
-    private val saveDispatcher = storageDispatcher.limitedParallelism(1)
+    private val saveDispatcher = book.writer
 
     init {
         if (store != null) scope.launch(storageDispatcher) {
@@ -187,8 +187,7 @@ class GameSession(
         val state = _state.value
         if (!state.preferences.keepPractice) return
         if (state.record == null) {
-            // Queued with the saves, so this still finds the old game and not the new one.
-            scope.launch(saveDispatcher) { store?.latestUnfinished()?.let(book::keep) }
+            store?.let(book::keepReplacedGame)
         } else if (state.record.outcome == null) {
             book.keep(state.record)
         }

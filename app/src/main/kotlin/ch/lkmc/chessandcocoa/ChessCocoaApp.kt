@@ -39,7 +39,7 @@ class AppContainer(app: Application) {
     private val coach = Coach(Searcher(engine.analyst))
     private val preferences = PreferencesStore(app)
 
-    val book = PracticeBook(PracticeStore(File(app.filesDir, PRACTICE_FILE)), scope)
+    val book = PracticeBook(PracticeStore(File(app.filesDir, PRACTICE_FILE)), scope, keepPractice = preferences.load().keepPractice)
 
     val session = GameSession(coach, GameStore(File(app.filesDir, GAMES_DIR)), preferences, scope, book)
 

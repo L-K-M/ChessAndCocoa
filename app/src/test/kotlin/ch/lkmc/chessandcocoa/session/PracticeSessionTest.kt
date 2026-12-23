@@ -108,6 +108,34 @@ class PracticeSessionTest {
     }
 
     @Test
+    fun turningPracticeOffWhileReadingAReplacedGameKeepsItOff() = runBlocking {
+        val before = game()
+        before.mistake()
+        before.flushSaves()
+
+        val store = GameStore(games)
+        val later = GameSession(Coach(Searcher(analyst)), store, preferences, scope, book, clock = { now })
+        // The old game cannot be read until the player has switched practice off.
+        synchronized(store) {
+            later.newGame(SideChoice.WHITE, Difficulty.GENTLE)
+            later.updatePreferences(ExperiencePreferences(keepPractice = false))
+        }
+        later.flushSaves()
+        assertEquals(emptyList(), book.cards.value)
+        assertEquals(emptyList(), PracticeStore(File(directory, "practice.json")).load())
+    }
+
+    @Test
+    fun restartFinishesClearingPracticeIfInterrupted() = runBlocking {
+        keptCard()
+        preferences.save(ExperiencePreferences(keepPractice = false))
+        book = book()
+        game().flushSaves()
+        assertEquals(emptyList(), book.cards.value)
+        assertEquals(emptyList(), PracticeStore(File(directory, "practice.json")).load())
+    }
+
+    @Test
     fun withoutConsentNothingIsKept() = runBlocking {
         val session = game()
         session.mistake()
@@ -118,7 +146,7 @@ class PracticeSessionTest {
         session.updatePreferences(ExperiencePreferences(keepPractice = false))
         session.flushSaves()
         assertEquals(emptyList(), book.cards.value)
-        assertEquals(emptyList(), book().also { it.flush() }.cards.value)
+        assertEquals(emptyList(), PracticeStore(File(directory, "practice.json")).load())
 
         session.newGame(SideChoice.WHITE, Difficulty.STEADY, startFen = PAWN_FEN)
         session.mistake()
@@ -275,14 +303,14 @@ class PracticeSessionTest {
     fun aDamagedFileCostsOnlyWhatIsDamaged() = runBlocking {
         val card = keptCard()
         val file = File(directory, "practice.json")
-        PracticeStore(file).save(listOf(card.copy(played = Move.parseUci("a2a5")), card))
+        PracticeStore(file).save(listOf(card.copy(played = Move.parseUci("a2a5")), card.copy(solved = -2), card))
         file.writeText(file.readText().dropLast(1) + ",{\"gameId\":\"incomplete\"}]")
         assertEquals(listOf(card), PracticeStore(file).load())
         file.writeText("{")
         assertEquals(emptyList(), PracticeStore(file).load())
     }
 
-    private fun book() = PracticeBook(PracticeStore(File(directory, "practice.json")), scope, clock = { now })
+    private fun book() = PracticeBook(PracticeStore(File(directory, "practice.json")), scope, keepPractice = preferences.load().keepPractice, clock = { now })
 
     private fun game() = GameSession(Coach(Searcher(analyst)), GameStore(games), preferences, scope, book, clock = { now }, seeds = { 1L })
 

@@ -509,7 +509,7 @@ class GameSessionTest {
 
     private fun session(seed: Long = 1L): GameSession {
         val context = RuntimeEnvironment.getApplication()
-        val book = PracticeBook(PracticeStore(File(directory, "practice")), scope)
+        val book = PracticeBook(PracticeStore(File(directory, "practice")), scope, keepPractice = true)
         return GameSession(Coach(Searcher(analyst)), GameStore(directory), PreferencesStore(context), scope, book, seeds = { seed })
     }
 

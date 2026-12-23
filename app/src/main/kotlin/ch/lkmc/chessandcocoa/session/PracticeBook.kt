@@ -4,6 +4,7 @@ package ch.lkmc.chessandcocoa.session
 import ch.lkmc.chessandcocoa.coach.game.GameRecord
 import ch.lkmc.chessandcocoa.coach.teach.Practice
 import ch.lkmc.chessandcocoa.coach.teach.PracticeCard
+import ch.lkmc.chessandcocoa.data.GameStore
 import ch.lkmc.chessandcocoa.data.PracticeStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -23,23 +24,33 @@ import kotlin.time.Clock
 class PracticeBook(
     private val store: PracticeStore,
     private val scope: CoroutineScope,
+    keepPractice: Boolean,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
 
     private val _cards = MutableStateFlow(emptyList<PracticeCard>())
     val cards: StateFlow<List<PracticeCard>> = _cards.asStateFlow()
 
-    /** The only thread of work that touches the store. */
-    private val writer = storageDispatcher.limitedParallelism(1)
+    /** Game saves share this queue so reading a replaced game cannot race a save or a clear. */
+    internal val writer = storageDispatcher.limitedParallelism(1)
 
     @Volatile
-    private var lastChange: Job = scope.launch(writer) { _cards.value = store.load() }
+    private var lastChange: Job = scope.launch(writer) {
+        // The app may have stopped after saving the preference but before clearing the file.
+        if (keepPractice) _cards.value = store.load() else runCatching { store.save(emptyList()) }
+    }
 
     /** What to practice now. Time makes positions due, so ask again rather than keep the answer. */
     fun due(): List<PracticeCard> = Practice.due(cards.value, clock())
 
     /** Adds the mistakes in [record] that are most worth another try. */
     fun keep(record: GameRecord) = change { Practice.keep(it, record, clock()) }
+
+    /** Read and keep in one turn, before the new game reaches disk. */
+    internal fun keepReplacedGame(games: GameStore) = change { cards ->
+        val previous = games.latestUnfinished() ?: return@change cards
+        Practice.keep(cards, previous, clock())
+    }
 
     /** Moves [card] on, or back to the start, after a first try. */
     fun answered(card: PracticeCard, solvedAlone: Boolean) = change { Practice.answered(it, card, solvedAlone, clock()) }

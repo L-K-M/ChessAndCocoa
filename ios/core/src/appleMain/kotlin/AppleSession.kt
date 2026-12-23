@@ -62,7 +62,7 @@ class AppleApp(storage: Storage, transport: UciTransport) {
     private val engine = UciEngine(transport)
     private val coach = Coach(Searcher(EngineAnalyst(engine)))
     private val preferences = PreferencesStore(storage)
-    private val book = PracticeBook(PracticeStore(storage), scope)
+    private val book = PracticeBook(PracticeStore(storage), scope, keepPractice = preferences.load().keepPractice)
     val game = AppleSession(GameSession(coach, GameStore(storage), preferences, scope, book), scope)
 
     /** Positions to try again, apart from the game in progress. */

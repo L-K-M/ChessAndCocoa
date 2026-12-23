@@ -152,7 +152,8 @@ object Practice {
 
     private fun isPlayable(card: PracticeCard): Boolean = runCatching {
         val game = Game.fromMoves(card.initialFen, card.moves)
-        game.outcome() == null && game.current.sideToMove == card.side && game.current.isLegal(card.played)
+        card.solved in PAUSE_DAYS.indices && game.outcome() == null &&
+            game.current.sideToMove == card.side && game.current.isLegal(card.played)
     }.getOrDefault(false)
 
     internal fun result(card: PracticeCard, assessment: MoveAssessment): PracticeResult = when {

@@ -996,7 +996,7 @@ class ScreensTest {
             store = store?.let(::GameStore),
             preferencesStore = PreferencesStore(RuntimeEnvironment.getApplication()),
             scope = scope,
-            book = PracticeBook(PracticeStore(File(Files.createTempDirectory("practice").toFile(), "practice.json")), scope),
+            book = PracticeBook(PracticeStore(File(Files.createTempDirectory("practice").toFile(), "practice.json")), scope, keepPractice = true),
             // A fixed seed makes the opponent's choices, and so the screenshots, repeatable.
             seeds = { SEED },
         )
