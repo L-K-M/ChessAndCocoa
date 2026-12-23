@@ -78,9 +78,11 @@
     <string name="choice_before">Before your move · %1$s</string>
     <string name="choice_next">Next · %1$s</string>
     <string name="choice_compare">Compare</string>
+    <string name="choice_compare_with">Compare %1$s</string>
     <string name="choice_replay">Replay</string>
     <string name="capture_possible">Can be taken after moving</string>
     <string name="feedback_show_why">Show me why</string>
+    <string name="feedback_next_time">Next time:</string>
     <string name="feedback_hide">Hide</string>
     <string name="feedback_show">Show</string>
     <string name="action_hint">Hint</string>

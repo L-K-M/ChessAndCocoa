@@ -7,6 +7,7 @@ import ch.lkmc.chessandcocoa.coach.assess.QualityCategory
 import ch.lkmc.chessandcocoa.coach.assess.TacticalFinding
 import ch.lkmc.chessandcocoa.coach.decide.Difficulty
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
+import ch.lkmc.chessandcocoa.coach.evidence.ClaimBuilder
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
 import ch.lkmc.chessandcocoa.coach.game.Coach
 import ch.lkmc.chessandcocoa.coach.game.GameRecord
@@ -114,7 +115,7 @@ class CoachGameTest {
         val result = coach.playHumanMove(before, before.game.move("a3"), preferences, 0)
         val assessment = result.record.assessments.single()
         val finding = assessment.tactics.filterIsInstance<TacticalFinding.LeavesPieceExposed>().single()
-        val quality = assertNotNull(result.event).claims.filterIsInstance<Claim.MoveQuality>().single()
+        val quality = ClaimBuilder.forHumanMove(before.game, assessment, null, null, emptyList()).filterIsInstance<Claim.MoveQuality>().single()
 
         // Damaged saves can contain a short line or a legal line with no recapture.
         val invalidLines = listOf(finding.recaptureLine.take(1), finding.recaptureLine.take(2) + Move.parseUci("f3f4"))
@@ -124,7 +125,8 @@ class CoachGameTest {
             val restored = json.decodeFromString(GameRecord.serializer(), json.encodeToString(GameRecord.serializer(), record))
             val review = coach.review(restored)
             assertEquals(1, review.humanMoves)
-            assertEquals(Renderer.render(quality), review.moments.single().text)
+            val text = review.moments.single().text
+            assertTrue(Renderer.render(quality) in text && "recapture" !in text, text)
         }
     }
 

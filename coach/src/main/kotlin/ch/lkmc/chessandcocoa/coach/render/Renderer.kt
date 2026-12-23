@@ -59,7 +59,7 @@ object Renderer {
             else -> if (turnedDown != null) "This move is not part of a longer plan."
                 else {
                     val change = ClaimVerifier.effect(Position.fromFen(decision.fen), decision.move)
-                    val annotation = change?.let { " ${decision.san} ${effect(it)}." }.orEmpty()
+                    val annotation = change?.let { " ${decision.san} ${effect(it, coach = decision.side)}." }.orEmpty()
                     "I didn’t choose a longer plan here.$annotation"
                 }
         }
@@ -103,12 +103,14 @@ object Renderer {
 
     fun render(claim: Claim, numbers: NumberDetail = NumberDetail.HIDDEN): String = when (claim) {
         is Claim.GameOver -> gameOver(claim)
-        is Claim.AllowsMate -> allowsMate(claim)
-        is Claim.AllowsForcedMate -> "That allows a forced checkmate in ${claim.mateIn}: ${claim.continuation.sans.joinToString(" ")}."
+        is Claim.AllowsMate -> allowsMate(claim) + background(claim.reason, claim.continuation)
+        is Claim.AllowsForcedMate -> forcedMate(claim) + background(claim.reason, claim.continuation)
+        is Claim.AllowsTactic -> allowsTactic(claim)
+        is Claim.PlaysTactic -> playsTactic(claim)
         is Claim.ExposesPiece -> exposes(claim)
-        is Claim.MissedWin ->
-            if (claim.mate) "There was a checkmate available: ${claim.san}."
-            else "${claim.san} would have won my ${name(claim.captured)}."
+        is Claim.MissedWin -> missedWin(claim)
+        is Claim.StrongReply -> strongReply(claim)
+        is Claim.PrincipleMissed -> principle(claim)
         is Claim.WinsMaterial -> "You win my ${name(claim.captured)} on ${claim.square}."
         is Claim.StopsMateThreat -> "Your move stops ${claim.threatSan}, which would have been checkmate."
         is Claim.MoveQuality -> quality(claim, numbers)
@@ -134,20 +136,29 @@ object Renderer {
     }
 
     private fun allowsMate(claim: Claim.AllowsMate): String {
+        if (claim.unavoidable) return "I have checkmate next with ${claim.mateSan}. No move here would have prevented a checkmate."
         val base = "That allows checkmate: ${claim.mateSan}."
         val support = claim.supporters.firstOrNull() ?: return base
-        return "$base My ${name(claim.matingPiece.type)} would be protected by the ${name(support.second)} on ${support.first}."
+        return "$base My ${name(claim.matingPiece.type)} would be protected by my ${name(support.second)} on ${support.first}."
+    }
+
+    /** A long line is there to play through, not to read. */
+    private fun forcedMate(claim: Claim.AllowsForcedMate): String {
+        val sans = claim.continuation.sans
+        val line = if (sans.size <= READABLE_PLIES) ": ${sans.joinToString(" ")}" else ", starting with ${sans.first()}"
+        return "That allows a forced checkmate in ${claim.mateIn}$line."
     }
 
     private fun exposes(claim: Claim.ExposesPiece): String {
         val piece = "${name(claim.piece)} on ${claim.square}"
-        val capture = if (claim.undefended) "That gave me the capture ${claim.captureSan}." else "I could win material with ${claim.captureSan}."
-        val consequence = when {
+        val capture = if (claim.undefended) "I can take it with ${claim.captureSan}." else "I can win it with ${claim.captureSan}."
+        val consequence = claim.reason?.let { exposed(claim, it) } ?: when {
             claim.alreadyExposed -> "Your $piece was already in danger, and this move didn’t save it. $capture"
             claim.undefended -> "That move left your $piece undefended. $capture"
             else -> "That move left your $piece without enough defenders. $capture"
         }
-        val defense = claim.defense?.sans ?: return consequence
+        val defense = claim.defense?.sans
+            ?: return listOfNotNull(consequence, claim.reason?.let { remedy(it, claim.continuation) }).joinToString(" ")
         return "$consequence ${defense[0]} would let you recapture: if I play ${defense[1]}, you could play ${defense[2]}."
     }
 
@@ -160,15 +171,16 @@ object Renderer {
         val comparison = claim.continuation?.takeIf { claim.category != QualityCategory.BEST }?.let { line ->
             val move = line.moves.singleOrNull() ?: return@let null
             val before = Position.fromFen(line.startFen)
-            val change = ClaimVerifier.effect(before, move) ?: return@let null
-            if (before.san(move) == claim.bestSan) " It ${effect(change)}." else null
+            val played = claim.played?.let { ClaimVerifier.effect(before, it) }
+            val benefit = ClaimVerifier.effect(before, move)?.let { benefit(it, coach = before.sideToMove.opposite, played) } ?: return@let null
+            if (before.san(move) == claim.bestSan) " It $benefit." else null
         }.orEmpty()
         return when (claim.category) {
             QualityCategory.BEST -> if (claim.playedWasBest) "That is the move I would have chosen too." else "That is as strong as any move here."
             QualityCategory.GOOD -> "A sound move. ${claim.bestSan} was a little more precise$detail."
             QualityCategory.INACCURACY -> "${claim.bestSan} was stronger$detail."
-            QualityCategory.MISTAKE -> "That costs you something. ${claim.bestSan} was clearly stronger$detail."
-            QualityCategory.BLUNDER -> "That is a serious mistake. ${claim.bestSan} was much stronger$detail."
+            QualityCategory.MISTAKE -> "${claim.bestSan} was clearly stronger$detail."
+            QualityCategory.BLUNDER -> "${claim.bestSan} was much stronger$detail."
         } + comparison
     }
 
@@ -233,6 +245,8 @@ object Renderer {
     /** "12. Nf3" for White's move, "12... Nf6" for Black's, using the game's own move numbers. */
     fun moveLabel(fullmoveNumber: Int, whiteMoved: Boolean, san: String): String =
         if (whiteMoved) "$fullmoveNumber. $san" else "$fullmoveNumber... $san"
+
+    private const val READABLE_PLIES = 5
 
     private fun pawns(cp: Int): String {
         val tenths = (cp + 5) / 10

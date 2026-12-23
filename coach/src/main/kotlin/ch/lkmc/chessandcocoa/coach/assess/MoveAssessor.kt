@@ -17,6 +17,11 @@ import ch.lkmc.chessandcocoa.coach.decide.DecisionRecord
 import ch.lkmc.chessandcocoa.coach.decide.SelectionBasis
 import ch.lkmc.chessandcocoa.coach.facts.Facts
 import ch.lkmc.chessandcocoa.coach.plan.PlanInstance
+import ch.lkmc.chessandcocoa.coach.tactics.Principles
+import ch.lkmc.chessandcocoa.coach.tactics.Reasons
+import ch.lkmc.chessandcocoa.coach.tactics.Replies
+import ch.lkmc.chessandcocoa.coach.tactics.Tactic
+import ch.lkmc.chessandcocoa.coach.tactics.Tactics
 import ch.lkmc.chessandcocoa.engine.Score
 
 /**
@@ -55,7 +60,13 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         val quality = quality(parent, root, move, played)
         val after = parent.play(move)
 
-        val tactics = tactics(parent, after, root, move, quality, played, prior)
+        val mistake = quality.category >= QualityCategory.INACCURACY
+        val best = root.result.lines.first().pv.map(Move::parseUci)
+        val lines = Variations(
+            played = if (mistake) longEnough(parent, played.pv) else played.pv,
+            best = if (mistake) longEnough(parent, best) else best,
+        )
+        val tactics = tactics(parent, after, move, quality, lines, prior)
         val impact = priorPlan?.takeIf { it.isOpen && after.outcome() == null }?.let {
             impactAssessor.assess(parent, move, it, prior, root, planWindowCp)
         }
@@ -90,6 +101,8 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
             coachLine = root.result.best?.takeIf {
                 root.result.complete && it.move == root.result.bestMove && it.move == quality.bestMove.uci
             }?.pv?.take(COMPARISON_PLIES).orEmpty(),
+            reply = if (mistake) Replies.read(after.current, lines.played.drop(1)) else null,
+            principle = if (mistake) Principles.of(position, move, quality.bestMove) else null,
         )
     }
 
@@ -98,9 +111,25 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         val side = parent.current.sideToMove
         root.lineFor(move)?.let { return PlayedLine(root.score(it, side), it.pv.map(Move::parseUci), separate = false) }
         val restricted = searcher.search(parent, budgets.assessNodes, searchMoves = listOf(move))
-        val line = restricted.result.best ?: return PlayedLine(root.bestScore(side) ?: Score.Centipawns(0), emptyList(), separate = true)
+        val line = restricted.result.best ?: return PlayedLine(root.bestScore(side) ?: Score.Centipawns(0), listOf(move), separate = true)
         return PlayedLine(restricted.score(line, side), line.pv.map(Move::parseUci), separate = true)
     }
+
+    /**
+     * The search can stop just as its line changes, leaving a move or two:
+     * too little to show what a mistake costs. Then the search goes on from
+     * where the line stops.
+     */
+    private suspend fun longEnough(parent: Game, line: List<Move>): List<Move> {
+        if (line.size >= SHORT_LINE_PLIES) return line
+        val end = line.fold(parent) { game, move -> if (game.outcome() == null) game.play(move) else game }
+        if (end.outcome() != null) return line
+        val next = searcher.search(end, budgets.assessNodes).result.best ?: return line
+        return line + next.pv.map(Move::parseUci)
+    }
+
+    /** What is expected after the played move and after the best one; both include the move itself. */
+    private data class Variations(val played: List<Move>, val best: List<Move>)
 
     private data class PlayedLine(val score: Score, val pv: List<Move>, val separate: Boolean)
 
@@ -132,10 +161,9 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
     private fun tactics(
         parent: Game,
         after: Game,
-        root: GameSearch,
         move: Move,
         quality: QualityAssessment,
-        playedLine: PlayedLine,
+        lines: Variations,
         prior: DecisionRecord?,
     ): List<TacticalFinding> {
         val position = parent.current
@@ -144,25 +172,45 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         val findings = mutableListOf<TacticalFinding>()
 
         if (next.isCheckmate()) return listOf(TacticalFinding.DeliversMate(position.san(move)))
+        fun reason(tactic: Tactic) = Reasons.of(position, move, quality.bestMove, tactic)
 
         // Rule-verified: an immediate mate for the opponent.
         Facts.mateInOneMoves(next).firstOrNull()?.let { mate ->
             val matingPiece = next.pieceAt(mate.from)!!
             val supporters = next.attackers(mate.to, side.opposite).filter { it != mate.from }
-            findings += TacticalFinding.AllowsMateInOne(mate, next.san(mate), matingPiece, supporters)
+            // When every move gets mated, this one is not to blame.
+            val unavoidable = ScoreMath.isLosingMate(quality.bestScore)
+            val why = if (unavoidable) null else Tactics.find(next, listOf(mate))?.let(::reason)
+            findings += TacticalFinding.AllowsMateInOne(mate, next.san(mate), matingPiece, supporters, why, unavoidable)
         }
 
-        // Analysis-supported: a longer forced mate.
+        // Analysis-supported: a longer forced mate, unless it only finishes a lost game.
         val played = quality.playedScore
-        if (findings.isEmpty() && played is Score.Mate && played.moves < 0 && !ScoreMath.isLosingMate(quality.bestScore)) {
-            val line = playedLine.pv
-            findings += TacticalFinding.AllowsForcedMate(-played.moves, line, sanLine(position, line))
+        val decisive = quality.category > QualityCategory.INACCURACY
+        if (findings.isEmpty() && decisive && played is Score.Mate && played.moves < 0 && !ScoreMath.isLosingMate(quality.bestScore)) {
+            val line = lines.played
+            val mate = Tactics.find(next, line.drop(1))?.takeIf { it.isMate }
+            findings += TacticalFinding.AllowsForcedMate(-played.moves, line, sanLine(position, line), mate?.let(::reason))
         }
 
-        exposedPiece(parent, after, playedLine, quality)?.let { findings += it }
-        missedWin(parent, root, quality)?.let { findings += it }
+        // A loose piece worth the whole loss explains it better than the sequence the loss is part of.
+        val allowed = allowedTactic(parent, after, quality, lines)
+        val exposed = exposedPiece(parent, after, lines, quality)?.takeIf { allowed == null || allowed.isDirect || it.piece.type.value >= allowed.gain }
+        if (exposed != null) {
+            val given = if (exposed.square == move.to) position.capturedPiece(move)?.type else null
+            findings += exposed.copy(reason = Tactics.find(next, listOf(exposed.capture), given)?.let(::reason))
+        } else if (allowed != null) {
+            findings += TacticalFinding.AllowsTactic(reason(allowed))
+        }
+        missedWin(parent, quality, lines, allowed)?.let { findings += it }
+        Tactics.find(position, lines.played)
+            ?.takeIf { quality.category <= QualityCategory.GOOD && !it.isMate && !it.isDirect && it.key == 0 }
+            ?.let { findings += TacticalFinding.PlaysTactic(it) }
 
-        if (position.isCapture(move) && position.see(move) > 0 && quality.category <= QualityCategory.GOOD) {
+        // Taking back completes a trade; it only wins what goes beyond that.
+        val regained = parent.moves.lastOrNull()?.takeIf { it.to == move.to }?.let { parent.positions[parent.ply - 1].capturedPiece(it) }
+        val wins = position.isCapture(move) && position.see(move) - Facts.pieceValue(regained) >= PieceType.PAWN.value
+        if (wins && quality.category <= QualityCategory.GOOD) {
             val captured = position.capturedPiece(move)!!
             findings += TacticalFinding.WinsMaterial(captured, position.capturedSquare(move)!!, position.see(move))
         }
@@ -178,23 +226,105 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         return findings
     }
 
-    /** The engine's expected reply captures a piece the move left exposed, or failed to save. */
-    private fun exposedPiece(parent: Game, after: Game, playedLine: PlayedLine, quality: QualityAssessment): TacticalFinding.LeavesPieceExposed? {
-        val loss = quality.lossCp ?: return null
-        val reply = playedLine.pv.getOrNull(1) ?: return null
+    /**
+     * What the opponent's best reply wins, when the better move would have
+     * lost clearly less. What the move itself captured counts against it, so
+     * an even trade is never called a loss.
+     */
+    private fun allowedTactic(parent: Game, after: Game, quality: QualityAssessment, lines: Variations): Tactic? {
+        if (quality.category < QualityCategory.INACCURACY) return null
+        val position = parent.current
+        val move = lines.played.first()
+        fun <T> answering(line: List<Move>, read: (Position, List<Move>, PieceType?) -> T): T =
+            read(position.play(line.first()), line.drop(1), position.capturedPiece(line.first())?.type)
 
+        val unavoidable = answering(lines.best, Tactics::find)?.gain ?: 0
+        val difference = answering(lines.played, Tactics::balance) - answering(lines.best, Tactics::balance)
+        fun explains(tactic: Tactic?) = tactic?.takeIf {
+            !it.isMate && maxOf(it.gain - unavoidable, difference) >= PieceType.PAWN.value && accountsFor(quality, it) &&
+                !fallsAnyway(position, lines.best, victimOf(it), move)
+        }
+        explains(answering(lines.played, Tactics::find))?.let { return it }
+
+        // Material can come out even while the reply still wins something back elsewhere, at the cost of the better chances.
+        return explains(Tactics.find(after.current, lines.played.drop(1)))?.takeIf { it.line[it.payoff].to != move.to }
+    }
+
+    /** Where the piece that [tactic] wins stood at its start. */
+    private fun victimOf(tactic: Tactic): Square {
+        val line = tactic.line.take(tactic.payoff + 1)
+        return line.dropLast(1).foldRight(line.last().to) { earlier, at -> if (earlier.to == at) earlier.from else at }
+    }
+
+    /**
+     * The piece on [square] is lost in the best line too, so losing it is no
+     * reason against [move]. A piece that [move] itself put in danger is the
+     * player's own doing either way.
+     */
+    private fun fallsAnyway(before: Position, best: List<Move>, square: Square, move: Move) =
+        square != move.to && Tactics.falls(before, best, square)
+
+    /**
+     * The engine sees a loss of about this size. A gain with full compensation
+     * is not why a move is worse, and neither is a pawn that falls later on
+     * when the move cost a rook.
+     */
+    private fun accountsFor(quality: QualityAssessment, tactic: Tactic): Boolean {
+        val loss = quality.lossCp ?: return true
+        return materialLoss(quality)!! >= minOf(EXPOSED_LOSS_CP, tactic.gain / 2) &&
+            (tactic.isDirect || tactic.gain * MAX_LOSS_RATIO >= minOf(loss, PieceType.QUEEN.value))
+    }
+
+    /** The loss on the scale of piece values. Scores flatten out in a decided game, so a loss there counts double. */
+    private fun materialLoss(quality: QualityAssessment): Int? {
+        return quality.lossCp?.let { if (quality.isDecided) it * 2 else it }
+    }
+
+    /** The engine's expected reply captures a piece the move left exposed, or failed to save, or gets to it soon after. */
+    private fun exposedPiece(parent: Game, after: Game, lines: Variations, quality: QualityAssessment): TacticalFinding.LeavesPieceExposed? {
+        if (quality.category < QualityCategory.INACCURACY) return null
+        // Beside a mate a loose piece is not the point, unless the mate is too distant to mention.
+        val loss = materialLoss(quality) ?: if (quality.category == QualityCategory.INACCURACY) Int.MAX_VALUE else return null
         val next = after.current
-        if (!next.isLegal(reply) || !next.isCapture(reply) || next.see(reply) <= 0) return null
+        val reply = looseCapture(next, lines.played.drop(1)) ?: return null
         val captured = next.capturedPiece(reply) ?: return null
         if (loss < minOf(EXPOSED_LOSS_CP, captured.type.value)) return null
 
+        // An even trade on one square leaves nothing exposed, and a piece the best move loses too is no reason against this one.
+        val move = after.moves.last()
         val square = next.capturedSquare(reply)!!
+        val given = Facts.pieceValue(parent.current.capturedPiece(move))
+        if (square == move.to && next.see(reply) - given < PieceType.PAWN.value) return null
+        if (fallsAnyway(parent.current, lines.best, square, move)) return null
+
         val undefended = Facts.defenders(next, square).isEmpty()
         return TacticalFinding.LeavesPieceExposed(
             square, captured, reply, next.san(reply), undefended,
             alreadyExposed = alreadyExposed(parent.current, reply, captured),
             recaptureLine = recaptureDefense(parent.current, quality.bestMove, reply, captured, square),
         )
+    }
+
+    /**
+     * A capture that wins something by itself and that [line] makes first, or
+     * makes later on the same square. In the second case the piece has been
+     * loose all along, even if the engine sees something better to do before.
+     */
+    private fun looseCapture(position: Position, line: List<Move>): Move? {
+        val first = line.firstOrNull()?.takeIf(position::isLegal) ?: return null
+        if (position.isCapture(first)) return first.takeIf { position.see(it) > 0 }
+
+        val wins = position.legalMoves().filter { position.isCapture(it) && position.see(it) > 0 }
+        var current = position
+        line.take(SHORT_LINE_PLIES).forEachIndexed { ply, move ->
+            if (!current.isLegal(move)) return null
+            val square = current.capturedSquare(move)
+            if (ply % 2 == 0 && square != null && current.pieceAt(square) == position.pieceAt(square)) {
+                wins.filter { position.capturedSquare(it) == square }.maxByOrNull(position::see)?.let { return it }
+            }
+            current = current.play(move)
+        }
+        return null
     }
 
     /** Explain one concrete benefit of the stronger move, without claiming the opponent must capture. */
@@ -216,20 +346,25 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         return passed.isLegal(capture) && passed.capturedPiece(capture) == piece && passed.see(capture) > 0
     }
 
-    private fun missedWin(parent: Game, root: GameSearch, quality: QualityAssessment): TacticalFinding.MissedWin? {
-        val loss = quality.lossCp
+    /** The better move mates or wins material that the played one does not. */
+    private fun missedWin(parent: Game, quality: QualityAssessment, lines: Variations, allowed: Tactic?): TacticalFinding.MissedWin? {
+        if (quality.category < QualityCategory.INACCURACY) return null
         val position = parent.current
         val best = quality.bestMove
-        if (quality.category < QualityCategory.MISTAKE) return null
+        val tactic = Tactics.find(position, lines.best)
 
-        if (ScoreMath.isWinningMate(quality.bestScore) && !ScoreMath.isWinningMate(quality.playedScore)) {
-            val line = root.result.best?.pv?.map(Move::parseUci).orEmpty()
-            return TacticalFinding.MissedWin(best, quality.bestSan, mate = true, captured = null, line = line)
+        if (ScoreMath.isWinningMate(quality.bestScore)) {
+            if (ScoreMath.isWinningMate(quality.playedScore) || quality.category <= QualityCategory.INACCURACY) return null
+            return TacticalFinding.MissedWin(best, quality.bestSan, mate = true, captured = null, line = lines.best, tactic = tactic?.takeIf { it.isMate })
         }
-        if (loss != null && position.isCapture(best) && position.see(best) >= PieceType.KNIGHT.value) {
-            return TacticalFinding.MissedWin(best, quality.bestSan, mate = false, captured = position.capturedPiece(best), line = listOf(best))
-        }
-        return null
+        if (tactic == null || tactic.isMate) return null
+        // Both moves take the same piece: what separates them is what the played one allowed.
+        val target = position.capturedSquare(best)
+        if (allowed != null && target != null && target == position.capturedSquare(lines.played.first())) return null
+        val alreadyWon = Tactics.find(position, lines.played)?.gain ?: 0
+        if (tactic.gain - alreadyWon < PieceType.PAWN.value || !accountsFor(quality, tactic)) return null
+        val captured = tactic.won.firstOrNull()?.let { Piece(position.sideToMove.opposite, it) }
+        return TacticalFinding.MissedWin(best, quality.bestSan, mate = false, captured = captured, line = tactic.line, tactic = tactic)
     }
 
     /**
@@ -268,11 +403,16 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         const val INACCURACY_CP = 120
         const val MISTAKE_CP = 300
 
-        /** Beyond this the game is decided either way; small differences then matter less. */
-        const val DECIDED_CP = 400
-        const val EXPOSED_LOSS_CP = 150
+        const val EXPOSED_LOSS_CP = 120
+
+        /** How much bigger than the material the engine's loss may be before something else must be the reason. */
+        private const val MAX_LOSS_RATIO = 4
+        private const val SHORT_LINE_PLIES = 6
         const val OVERSIGHT_DROP_CP = 200
         const val MATE_SLACK_MOVES = 3
+
+        /** A mate further off than this is no lesson once the game is decided. */
+        const val NEAR_MATE_MOVES = 3
 
         fun categorize(best: Score, played: Score): QualityCategory {
             val bestMate = ScoreMath.isWinningMate(best)
@@ -283,18 +423,25 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
             return when {
                 bestMate && playedMate ->
                     if ((played as Score.Mate).moves > (best as Score.Mate).moves + MATE_SLACK_MOVES) QualityCategory.GOOD else QualityCategory.BEST
-                bestMate -> if (ScoreMath.clampedCp(played) >= DECIDED_CP) QualityCategory.MISTAKE else QualityCategory.BLUNDER
+                bestMate -> when {
+                    !ScoreMath.isDecided(best, played) -> QualityCategory.BLUNDER
+                    (best as Score.Mate).moves > NEAR_MATE_MOVES -> QualityCategory.INACCURACY
+                    else -> QualityCategory.MISTAKE
+                }
                 // Lost either way: lasting nearly as long as the best defense counts as best.
                 bestLosing && playedLosing ->
                     if (-(played as Score.Mate).moves < -(best as Score.Mate).moves - MATE_SLACK_MOVES) QualityCategory.GOOD else QualityCategory.BEST
                 bestLosing -> QualityCategory.BEST
-                playedLosing -> QualityCategory.BLUNDER
-                else -> byLoss((best as Score.Centipawns).cp, (played as Score.Centipawns).cp)
+                playedLosing -> {
+                    val distant = -(played as Score.Mate).moves > NEAR_MATE_MOVES
+                    if (distant && ScoreMath.isDecided(best, played)) QualityCategory.INACCURACY else QualityCategory.BLUNDER
+                }
+                else -> byLoss(best as Score.Centipawns, played as Score.Centipawns)
             }
         }
 
-        private fun byLoss(best: Int, played: Int): QualityCategory {
-            val loss = best - played
+        private fun byLoss(best: Score.Centipawns, played: Score.Centipawns): QualityCategory {
+            val loss = best.cp - played.cp
             val raw = when {
                 loss <= BEST_CP -> QualityCategory.BEST
                 loss <= GOOD_CP -> QualityCategory.GOOD
@@ -302,8 +449,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
                 loss <= MISTAKE_CP -> QualityCategory.MISTAKE
                 else -> QualityCategory.BLUNDER
             }
-            val decided = (best >= DECIDED_CP && played >= DECIDED_CP) || (best <= -DECIDED_CP && played <= -DECIDED_CP)
-            return if (decided && raw > QualityCategory.INACCURACY) QualityCategory.INACCURACY else raw
+            return if (ScoreMath.isDecided(best, played) && raw > QualityCategory.INACCURACY) QualityCategory.INACCURACY else raw
         }
     }
 }

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Explain why a move was weaker: what it lost, allowed or missed, what let
+  that happen, and what the better move does about it. Notes name the idea,
+  such as a fork or an unguarded piece, and end with a habit for the next
+  game. In a game that is already decided, the coach only speaks up when
+  something concrete was lost or missed.
+- Offer the comparison with the coach's move inside the note about it.
 - Redesign the interface: a warm daylight theme and an evening theme
   that follow the system, bundled Fraunces and Atkinson Hyperlegible Next
   fonts, a framed board whose last move slides into place, a calmer

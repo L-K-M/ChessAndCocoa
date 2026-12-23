@@ -18,6 +18,12 @@ import ch.lkmc.chessandcocoa.coach.plan.PlanFamily
 import ch.lkmc.chessandcocoa.coach.plan.PlanInstance
 import ch.lkmc.chessandcocoa.coach.plan.PlanStatus
 import ch.lkmc.chessandcocoa.coach.plan.Subgoal
+import ch.lkmc.chessandcocoa.coach.tactics.Principles
+import ch.lkmc.chessandcocoa.coach.tactics.Reason
+import ch.lkmc.chessandcocoa.coach.tactics.Reasons
+import ch.lkmc.chessandcocoa.coach.tactics.Replies
+import ch.lkmc.chessandcocoa.coach.tactics.Tactic
+import ch.lkmc.chessandcocoa.coach.tactics.Tactics
 
 /**
  * Re-derives claims from their own evidence (concept Section 16.4): every
@@ -121,20 +127,54 @@ object ClaimVerifier {
     fun verify(claim: Claim, game: Game): Boolean {
         val replay = claim.continuation?.let { replay(it, game) ?: return false }
         return when (claim) {
-            is Claim.AllowsMate -> replay?.last()?.isCheckmate() == true && claim.continuation.sans.single() == claim.mateSan
-            is Claim.AllowsForcedMate -> replay?.last()?.isCheckmate() == true
+            is Claim.AllowsMate -> replay?.last()?.isCheckmate() == true && claim.continuation.sans.single() == claim.mateSan &&
+                holds(claim.reason, claim.continuation, game)
+            is Claim.AllowsForcedMate -> replay?.last()?.isCheckmate() == true && holds(claim.reason, claim.continuation, game)
+            is Claim.AllowsTactic -> claim.continuation.moves == claim.reason.tactic.line && holds(claim.reason, claim.continuation, game)
+            is Claim.PlaysTactic -> holds(claim.tactic, claim.continuation, game) && claim.continuation.moves == claim.tactic.line
             is Claim.ExposesPiece -> {
                 val start = replay?.first() ?: return false
                 val capture = claim.continuation.moves.singleOrNull() ?: return false
                 val captures = start.isCapture(capture) && start.capturedSquare(capture) == claim.square && start.capturedPiece(capture)?.type == claim.piece
                 captures && start.see(capture) > 0 &&
                     (!claim.alreadyExposed || couldCaptureBefore(game, claim.continuation.fromPly, capture, start)) &&
-                    (claim.defense == null || recaptureDefense(claim.defense, claim.continuation, start, capture, game))
+                    (claim.defense == null || recaptureDefense(claim.defense, claim.continuation, start, capture, game)) &&
+                    holds(claim.reason, claim.continuation, game)
             }
-            is Claim.MissedWin -> !claim.mate || replay?.last()?.isCheckmate() == true
+            is Claim.MissedWin -> (!claim.mate || replay?.last()?.isCheckmate() == true) && holds(claim.tactic, claim.continuation, game) &&
+                (!claim.takesBack || takesBack(claim.continuation, game))
+            is Claim.StrongReply -> claim.continuation.moves == claim.reply.line &&
+                Replies.read(game.positions[claim.continuation.fromPly], claim.reply.line) == claim.reply &&
+                claim.cause == Reasons.cause(game.positions[claim.continuation.fromPly - 1], game.moves[claim.continuation.fromPly - 1], claim.reply) &&
+                claim.takesBack == takesBack(claim.continuation, game)
+            is Claim.PrincipleMissed -> game.moves.lastOrNull()?.let { played ->
+                val before = game.positions[game.ply - 1]
+                Principles.of(before, played, claim.better) == claim.principle &&
+                    claim.pieces == Principles.pieces(claim.principle, before, played).map { it to game.current.pieceAt(it)?.type }
+            } == true
             is Claim.GameOver -> game.outcome()?.reason == claim.reason || claim.reason == OutcomeReason.RESIGNATION
             else -> true
         }
+    }
+
+    /** A tactic must be found again on its own line; the name and the pieces in it are not taken on trust. */
+    private fun holds(tactic: Tactic?, start: Continuation, game: Game): Boolean =
+        tactic == null || Tactics.find(game.positions[start.fromPly], tactic.line, tactic.owed) == tactic
+
+    /** The first move recaptures what the move before it took. */
+    private fun takesBack(line: Continuation, game: Game): Boolean {
+        val last = game.moves.getOrNull(line.fromPly - 1) ?: return false
+        return game.positions[line.fromPly - 1].isCapture(last) && line.moves.first().to == last.to
+    }
+
+    /** Its cause and remedy are relations between the board before the played move and the board after it. */
+    private fun holds(reason: Reason?, start: Continuation, game: Game): Boolean {
+        if (reason == null) return true
+        val before = game.positions.getOrNull(start.fromPly - 1) ?: return false
+        val owed = reason.tactic.owed
+        return holds(reason.tactic, start, game) && reason.played == game.moves[start.fromPly - 1] &&
+            (owed == null || owed == reason.taken) &&
+            reason == Reasons.of(before, reason.played, reason.remedy?.move, reason.tactic)
     }
 
     /** Both branches must concern the same victim; legal moves exclude pinned, impossible recaptures. */

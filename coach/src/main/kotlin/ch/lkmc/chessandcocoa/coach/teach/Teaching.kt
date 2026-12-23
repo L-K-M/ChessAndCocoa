@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ch.lkmc.chessandcocoa.coach.teach
 
+import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.coach.assess.ImpactKind
 import ch.lkmc.chessandcocoa.coach.assess.QualityCategory
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
@@ -9,6 +10,9 @@ import ch.lkmc.chessandcocoa.coach.evidence.Disclosure
 import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.render.NumberDetail
 import ch.lkmc.chessandcocoa.coach.render.Renderer
+import ch.lkmc.chessandcocoa.coach.render.advice
+import ch.lkmc.chessandcocoa.coach.render.title
+import ch.lkmc.chessandcocoa.coach.tactics.ReplyEffect
 import kotlinx.serialization.Serializable
 
 /** How much the coach says (Section 4.3). Never changes the analysis behind it. */
@@ -75,7 +79,14 @@ data class TeachingEvent(
     val claims: List<Claim>,
     /** A verified counterfactual to compare with the consequence of the played move. */
     val alternative: Continuation? = null,
-)
+    /** What to do differently next time, when the move was a mistake with a cure. */
+    val habit: Habit? = null,
+) {
+    /** The usual name of the idea behind the main point, such as "Fork". */
+    val title: String? get() = claims.firstOrNull()?.let(Renderer::title)
+
+    val nextTime: String? get() = habit?.let(Renderer::advice)
+}
 
 /** The latest opponent move's verified, recorded purpose, kept readable during the reply. */
 data class OpponentIntent(val decisionId: String, val moveLabel: String, val text: String)
@@ -102,16 +113,20 @@ object TeachingPolicy {
         val numbers = if (preferences.showNumbers) NumberDetail.SHOWN else NumberDetail.HIDDEN
         val revealed = visible.filterIsInstance<Claim.PlanRevealed>().firstOrNull()
 
-        // A plan impact is introduced by the recorded intention it refers to.
-        val brief = if (primary is Claim.PlanImpact && revealed != null) {
-            Renderer.render(revealed, numbers) + " " + Renderer.render(primary, numbers)
-        } else {
-            Renderer.render(primary, numbers)
+        // A plan impact is introduced by the recorded intention it refers to, a weaker move by what it allows.
+        val lead = when (primary) {
+            is Claim.PlanImpact -> revealed
+            is Claim.MoveQuality -> visible.filter { shortcoming(it) > 0 }.maxByOrNull(::shortcoming)
+            else -> null
         }
+        val brief = listOfNotNull(
+            lead?.let { Renderer.render(it, numbers) },
+            Renderer.render(primary, numbers),
+        ).joinToString(" ")
 
         val secondary = visible
-            .filter { it !== primary && !(primary is Claim.PlanImpact && it === revealed) }
-            .filter { includeInExpansion(it, primary) }
+            .filter { it !== primary && it !== lead }
+            .filter { includeInExpansion(it, primary, visible, preferences) }
             .sortedByDescending { priority(it) }
 
         return TeachingEvent(
@@ -122,11 +137,20 @@ object TeachingPolicy {
             moveLabel = moveLabel,
             brief = brief,
             expanded = secondary.map { Renderer.render(it, numbers) },
-            marks = (primary.marks + (if (primary is Claim.PlanImpact) revealed?.marks.orEmpty() else emptyList())).distinct(),
-            evidence = primary.continuation ?: secondary.firstNotNullOfOrNull { it.continuation },
-            claims = listOf(primary) + secondary,
+            marks = (if (primary is Claim.MoveQuality && lead != null) lead.marks else primary.marks + lead?.marks.orEmpty()).distinct(),
+            evidence = (if (primary is Claim.MoveQuality) lead?.continuation else null)
+                ?: primary.continuation ?: secondary.firstNotNullOfOrNull { it.continuation },
+            claims = listOfNotNull(primary, lead.takeIf { primary is Claim.MoveQuality }) + secondary,
             alternative = (primary as? Claim.ExposesPiece)?.defense,
+            habit = Habit.of(primary) ?: lead?.let { Habit.of(it) },
         )
+    }
+
+    /** Which fact best explains a weaker move that lost nothing at once. */
+    private fun shortcoming(claim: Claim): Int = when (claim) {
+        is Claim.StrongReply -> if (claim.reply.effect == ReplyEffect.PLAIN && claim.cause == null) 1 else 3
+        is Claim.PrincipleMissed -> 2
+        else -> 0
     }
 
     private fun visible(claim: Claim, preferences: ExperiencePreferences): Boolean = when (claim.disclosure) {
@@ -140,8 +164,11 @@ object TeachingPolicy {
         is Claim.GameOver -> 100
         is Claim.AllowsMate -> 90
         is Claim.AllowsForcedMate -> 85
-        is Claim.ExposesPiece -> 80
-        is Claim.MissedWin -> 70
+        // A concrete loss or chance always comes before the note that a move was weaker.
+        is Claim.AllowsTactic -> stakes(claim.reason.tactic.gain)
+        is Claim.ExposesPiece -> stakes(claim.piece.value)
+        is Claim.MissedWin -> if (claim.mate) 84 else stakes(gain(claim))
+        is Claim.PlaysTactic -> 58
         is Claim.PlanImpact -> 60
         is Claim.OpponentOversight -> 55
         is Claim.StopsMateThreat -> 50
@@ -149,15 +176,23 @@ object TeachingPolicy {
         is Claim.MoveQuality -> when (claim.category) {
             QualityCategory.BLUNDER -> 75
             QualityCategory.MISTAKE -> 65
-            QualityCategory.INACCURACY -> 40
+            // In a decided game this only leads when the player asked for every detail.
+            QualityCategory.INACCURACY -> if (claim.decided) 38 else 40
             QualityCategory.GOOD -> 15
             QualityCategory.BEST -> 10
         }
+        is Claim.PrincipleMissed -> 36
+        is Claim.StrongReply -> 35
         is Claim.PlanTransitionClaim -> 30
         is Claim.BetterDefense -> 20
         is Claim.PlanRevealed -> 5
         is Claim.Concession -> 0
     }
+
+    /** 80 for a pawn up to 83 for a queen: the bigger of two losses is the point to make. */
+    private fun stakes(gain: Int): Int = 80 + (gain / PieceType.KNIGHT.value).coerceIn(0, 3)
+
+    private fun gain(claim: Claim.MissedWin): Int = claim.tactic?.gain ?: claim.captured?.value ?: 0
 
     /** Selective feedback: routine moves get no comment unless the player asked for detail. */
     private fun worthSaying(primary: Claim, all: List<Claim>, level: CommentaryLevel): Boolean {
@@ -169,17 +204,33 @@ object TeachingPolicy {
         }
     }
 
-    private fun includeInExpansion(claim: Claim, primary: Claim): Boolean = when (claim) {
-        // A routine quality note adds nothing under a more specific point.
-        is Claim.MoveQuality -> claim.category >= QualityCategory.INACCURACY || primary is Claim.PlanImpact
+    private fun includeInExpansion(claim: Claim, primary: Claim, all: List<Claim>, preferences: ExperiencePreferences): Boolean = when (claim) {
+        // A routine quality note adds nothing under a more specific point, nor does naming the stronger move twice.
+        is Claim.MoveQuality -> (claim.category >= QualityCategory.INACCURACY || primary is Claim.PlanImpact) &&
+            all.none { it is Claim.MissedWin } && (preferences.showNumbers || !namesBetterMove(primary))
+        // Next to a checkmate, a pawn is not worth the reader's attention.
+        is Claim.MissedWin -> primary !is Claim.AllowsMate && primary !is Claim.AllowsForcedMate || gain(claim) >= PieceType.KNIGHT.value
         is Claim.PlanImpact -> claim.impacts.any { it != ImpactKind.NO_SUPPORTED_MATERIAL_EFFECT }
+        // The tactic already says what it wins.
+        is Claim.WinsMaterial -> primary !is Claim.PlaysTactic
+        // The loss or chance already says what the reply does.
+        is Claim.StrongReply, is Claim.PrincipleMissed -> primary is Claim.MoveQuality
         else -> true
     }
 
+    /** The point already ends with what the stronger move would have done about it. */
+    private fun namesBetterMove(claim: Claim): Boolean = when (claim) {
+        is Claim.ExposesPiece -> claim.defense != null || claim.reason?.remedy != null
+        is Claim.AllowsTactic -> claim.reason.remedy != null
+        is Claim.AllowsMate -> claim.reason?.remedy != null
+        is Claim.AllowsForcedMate -> claim.reason?.remedy != null
+        else -> false
+    }
+
     private fun tone(primary: Claim): Tone = when (primary) {
-        is Claim.AllowsMate, is Claim.AllowsForcedMate, is Claim.ExposesPiece, is Claim.MissedWin -> Tone.SERIOUS
+        is Claim.AllowsMate, is Claim.AllowsForcedMate, is Claim.ExposesPiece, is Claim.AllowsTactic, is Claim.MissedWin -> Tone.SERIOUS
         is Claim.MoveQuality -> if (primary.category >= QualityCategory.MISTAKE) Tone.SERIOUS else Tone.CALM
-        is Claim.WinsMaterial, is Claim.StopsMateThreat, is Claim.OpponentOversight -> Tone.ENCOURAGING
+        is Claim.WinsMaterial, is Claim.PlaysTactic, is Claim.StopsMateThreat, is Claim.OpponentOversight -> Tone.ENCOURAGING
         is Claim.GameOver -> Tone.CALM
         else -> Tone.CALM
     }

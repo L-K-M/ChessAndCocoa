@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ch.lkmc.chessandcocoa.coach
+
+import ch.lkmc.chessandcocoa.chess.Move
+import ch.lkmc.chessandcocoa.chess.PieceType
+import ch.lkmc.chessandcocoa.chess.Position
+import ch.lkmc.chessandcocoa.chess.Square
+import ch.lkmc.chessandcocoa.coach.tactics.Motif
+import ch.lkmc.chessandcocoa.coach.tactics.Tactic
+import ch.lkmc.chessandcocoa.coach.tactics.Tactics
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Names for winning lines, on boards small enough to check by eye and on puzzles other people have labelled. */
+class TacticsTest {
+
+    @Test
+    fun aForkNamesTheAttackerAndEverythingItHits() {
+        val fork = find("r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1", "Nc7+ Kd7 Nxa8")
+        assertEquals(Motif.FORK, fork.motif)
+        assertEquals("c7", fork.attacker.name)
+        assertEquals(listOf("e8", "a8"), fork.targets.map { it.name })
+        assertEquals(listOf(PieceType.ROOK), fork.won)
+        assertEquals(500, fork.gain)
+    }
+
+    @Test
+    fun attackingTwoGuardedPawnsIsNotAFork() {
+        val start = Position.fromFen("6k1/8/1p1p4/2p1p3/8/3N4/8/6K1 w - - 0 1")
+        assertNull(Tactics.find(start, line(start, "Nf2 Kf7 Ne4")))
+    }
+
+    @Test
+    fun aPinnedPieceIsAttackedAndCannotLeave() {
+        val pin = find("4k3/8/8/4n3/8/8/3P4/4R1K1 w - - 0 1", "d4 Ke7 dxe5")
+        assertEquals(Motif.PIN, pin.motif)
+        assertEquals("e1", pin.attacker.name)
+        assertEquals(listOf("e5", "e8"), pin.targets.map { it.name })
+    }
+
+    @Test
+    fun aSkewerTakesWhatStandsBehind() {
+        val skewer = find("4q3/8/8/4k3/8/8/8/R5K1 w - - 0 1", "Re1+ Kd6 Rxe8")
+        assertEquals(Motif.SKEWER, skewer.motif)
+        assertEquals(listOf("e5", "e8"), skewer.targets.map { it.name })
+    }
+
+    @Test
+    fun aDiscoveredAttackCreditsThePieceThatStoodStill() {
+        val discovered = find("6k1/1q6/8/8/4N3/8/6B1/6K1 w - - 0 1", "Nf6+ Kf7 Bxb7")
+        assertEquals(Motif.DISCOVERED_ATTACK, discovered.motif)
+        assertEquals("g2", discovered.attacker.name)
+        assertEquals("f6", discovered.via?.name)
+    }
+
+    @Test
+    fun losingAGuardIsToldApartByHowItWasLost() {
+        val removed = find("6k1/5ppp/5n2/3b2B1/8/2N5/8/6K1 w - - 0 1", "Bxf6 gxf6 Nxd5")
+        assertEquals(Motif.REMOVED_GUARD to Square.parse("f6"), removed.motif to removed.via)
+
+        // The rook on d8 guards both d5 and b8.
+        val overloaded = find("1b1r2k1/5ppp/8/3n4/8/8/8/1R1R2K1 w - - 0 1", "Rxd5 Rxd5 Rxb8+")
+        assertEquals(Motif.OVERLOADED_GUARD to Square.parse("d8"), overloaded.motif to overloaded.via)
+
+        // The knight on c3 takes back, and no longer stands between g7 and a1.
+        val deflected = find("r1bqr1k1/pp2ppbp/6p1/2nQ2N1/8/1PN1P1P1/P4PBP/R4RK1 b - - 0 16", "Qxd5 Nxd5 Bxa1 Rxa1")
+        assertEquals(Motif.DEFLECTION to Square.parse("c3"), deflected.motif to deflected.via)
+        assertEquals(listOf(PieceType.ROOK) to listOf(PieceType.BISHOP), deflected.won to deflected.paid)
+    }
+
+    @Test
+    fun aGuardThatShieldsSomethingBiggerCannotTakeBack() {
+        val tied = find("rnb1kb1r/p3p1pp/2p2p2/1p2q3/8/P1NBPQ2/1P1P1PPP/R1B1K2R w KQkq - 0 11", "Bxb5 Qc7 d4 e5")
+        assertEquals(Motif.OVERLOADED_GUARD, tied.motif)
+        assertTrue(tied.isDirect)
+        assertEquals("c6", tied.via?.name)
+        assertEquals(listOf("b5", "a8"), tied.targets.map { it.name })
+    }
+
+    @Test
+    fun aTrappedPieceHasNowhereSafeToGo() {
+        val trapped = find("4k3/1pp5/p7/8/B7/1P1P4/2P5/4K3 b - - 0 1", "b5 Ke2 bxa4 bxa4")
+        assertEquals(Motif.TRAPPED_PIECE, trapped.motif)
+        assertEquals(listOf(PieceType.BISHOP) to listOf(PieceType.PAWN), trapped.won to trapped.paid)
+
+        // Without the pawn on b3 the bishop simply steps back.
+        val start = Position.fromFen("4k3/1pp5/p7/8/B7/3P4/2P5/4K3 b - - 0 1")
+        assertNull(Tactics.find(start, line(start, "b5 Bb3 a5")))
+    }
+
+    @Test
+    fun aTrapCountsFromTheMoveThatClosesIt() {
+        val trapped = find("rn2k1n1/p2q2p1/1pp2pNr/b2p3p/3P1Qb1/2PBP3/PP1B1PPP/R3K1NR w KQq - 4 12", "h3 Be6 b4 Bf7 Qg3 c5 bxa5")
+        assertEquals(Motif.TRAPPED_PIECE to 2, trapped.motif to trapped.key)
+        assertEquals(listOf("a5"), trapped.targets.map { it.name })
+    }
+
+    @Test
+    fun aGuardCanBeDrivenOff() {
+        val driven = find("6k1/5ppp/8/4n3/8/2P2p2/3P1P2/3Q2K1 w - - 0 1", "d4 Nc6 Qxf3")
+        assertEquals(Motif.DEFLECTION to Square.parse("e5"), driven.motif to driven.via)
+        assertEquals("f3", driven.targets.first().name)
+    }
+
+    @Test
+    fun aPieceGivenAwayByAFreeMoveIsNotAWin() {
+        // Only ...Be6 leaves b7 unguarded. Nothing made Black play it.
+        val start = Position.fromFen("r1bqk2r/ppp5/2n3pn/1Q1p1p2/3Pp3/P1b1P3/1PP2PP1/R1B1KBNR w KQkq - 0 12")
+        assertNull(Tactics.find(start, line(start, "bxc3 Be6 Qxb7"), PieceType.KNIGHT))
+    }
+
+    @Test
+    fun aPieceFallsOnlyWhenItBringsInLessThanHalfItsWorth() {
+        val start = Position.fromFen("6k1/p4ppp/8/3n4/8/2N5/5PPP/3R2K1 w - - 0 1")
+        assertTrue(Tactics.falls(start, line(start, "Kf1 Nxc3"), Square.parse("c3")))
+        assertFalse(Tactics.falls(start, line(start, "Nxd5 Kf8 Nb6 axb6"), Square.parse("c3")), "it took a knight first")
+        assertFalse(Tactics.falls(start, line(start, "Rxd5 Kf8"), Square.parse("c3")))
+    }
+
+    @Test
+    fun aLineCutOffBeforeARecaptureStillCountsIt() {
+        // The rook that takes on b2 at the end is taken straight back, so White keeps the pawn from d5.
+        val win = find("1r4k1/5ppp/8/3p4/8/8/1P3PPP/1R1R2K1 w - - 0 1", "Rxd5 h6 h3 Rxb2")
+        assertEquals(Motif.HANGING to listOf(PieceType.PAWN), win.motif to win.won)
+    }
+
+    @Test
+    fun aThreatOfMateMakesASecondAttackCount() {
+        val threat = find("6k1/1r3ppp/8/8/8/8/4Q3/6K1 w - - 0 1", "Qe4 h6 Qxb7")
+        assertEquals(Motif.MATE_THREAT, threat.motif)
+        assertEquals("e8", threat.via?.name)
+        assertEquals(listOf("b7"), threat.targets.map { it.name })
+    }
+
+    @Test
+    fun aSingleCaptureSaysWhyItPays() {
+        assertEquals(Motif.HANGING, find("6k1/8/8/3n4/8/8/8/3R2K1 w - - 0 1", "Rxd5").motif)
+        assertEquals(Motif.OUTNUMBERED, find("3r2k1/8/8/3n4/8/8/3R4/3R2K1 w - - 0 1", "Rxd5 Rxd5 Rxd5").motif)
+        assertEquals(Motif.PINNED_GUARD, find("4k3/8/4p3/3n4/8/1B6/8/4R1K1 w - - 0 1", "Bxd5").motif)
+        val cheaper = find("6k1/5p2/4p3/3n4/4P3/8/8/6K1 w - - 0 1", "exd5 exd5")
+        assertEquals(Motif.CHEAPER_ATTACKER, cheaper.motif)
+        assertEquals(listOf(PieceType.KNIGHT) to listOf(PieceType.PAWN), cheaper.won to cheaper.paid)
+    }
+
+    @Test
+    fun matesAreNamedByWhatHoldsTheKing() {
+        assertEquals(Motif.BACK_RANK_MATE, find("6k1/5ppp/8/8/8/8/8/4R1K1 w - - 0 1", "Re8#").motif)
+        assertEquals(Motif.SMOTHERED_MATE, find("6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1", "Nf7#").motif)
+        assertEquals(Motif.MATE, find("7k/8/5KQ1/8/8/8/8/8 w - - 0 1", "Qg7#").motif)
+    }
+
+    @Test
+    fun promotionCountsAsAWin() {
+        assertEquals(Motif.PROMOTION, find("8/P5k1/8/8/8/8/8/6K1 w - - 0 1", "a8=Q").motif)
+    }
+
+    @Test
+    fun evenTradesAndUnfinishedOnesWinNothing() {
+        val rooks = Position.fromFen("3r2k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1")
+        assertNull(Tactics.find(rooks, line(rooks, "Rxd8#").dropLast(1)))
+        val trade = Position.fromFen("3rr1k1/5ppp/8/8/8/8/5PPP/3RR1K1 w - - 0 1")
+        assertNull(Tactics.find(trade, line(trade, "Rxd8 Rxd8")))
+        // The queen has only taken the rook; the recapture has not been played yet, but it is there.
+        val guarded = Position.fromFen("3r2k1/4bppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1")
+        assertNull(Tactics.find(guarded, line(guarded, "Qxd8+")))
+    }
+
+    @Test
+    fun whatTheStrikerHadJustLostIsPaidBackFirst() {
+        // Black has just taken a knight on d4 and is recaptured: an even trade, unless nothing was owed.
+        val start = Position.fromFen("6k1/5ppp/8/8/3b4/4P3/5PPP/6K1 w - - 0 1")
+        val recapture = line(start, "exd4")
+        assertNull(Tactics.find(start, recapture, owed = PieceType.KNIGHT))
+        assertNotNull(Tactics.find(start, recapture, owed = PieceType.PAWN)).let {
+            assertEquals(listOf(PieceType.BISHOP) to listOf(PieceType.PAWN), it.won to it.paid)
+        }
+    }
+
+    @Test
+    fun aWinTooFarAwayToFollowIsLeftOut() {
+        val start = Position.fromFen("6k1/8/8/8/8/8/n7/2K1R3 w - - 0 1")
+        val slow = line(start, "Kb1 Nc3+ Kb2 Na4+ Kb3 Nc5+ Kb4 Kf7 Kxc5")
+        assertNull(Tactics.find(start, slow))
+    }
+
+    @Test
+    fun namesAgreeWithTheThemesOnLabelledPuzzles() {
+        val named = puzzles().mapNotNull { (start, line, themes) -> Tactics.find(start, line)?.let { it to themes } }
+        assertTrue(named.size >= 180, "only ${named.size} puzzles were explained")
+        val disagreements = named.filter { (tactic, themes) -> THEMES[tactic.motif]?.none(themes::contains) == true }
+        assertTrue(disagreements.size <= named.size / 10, disagreements.joinToString("\n") { (tactic, themes) -> "$tactic is not one of $themes" })
+    }
+
+    @Test
+    fun aTacticIsFoundAgainOnItsOwnLine() {
+        puzzles().forEach { (start, line, _) ->
+            val tactic = Tactics.find(start, line) ?: return@forEach
+            assertEquals(tactic, Tactics.find(start, tactic.line), start.fen())
+        }
+    }
+
+    private fun find(fen: String, sans: String): Tactic {
+        val start = Position.fromFen(fen)
+        return assertNotNull(Tactics.find(start, line(start, sans)), "nothing found in $sans")
+    }
+
+    private fun line(start: Position, sans: String): List<Move> {
+        var position = start
+        return sans.split(' ').map { san -> position.parseSan(san).also { position = position.play(it) } }
+    }
+
+    private data class Puzzle(val start: Position, val line: List<Move>, val themes: Set<String>)
+
+    /** The first move of a Lichess puzzle is the mistake that sets it up. */
+    private fun puzzles(): List<Puzzle> = javaClass.getResource("/puzzles/sample.tsv")!!.readText().lines().filter { it.isNotBlank() }.map { row ->
+        val (_, fen, moves, _, themes) = row.split('\t')
+        val line = moves.split(' ').map(Move::parseUci)
+        Puzzle(Position.fromFen(fen).play(line.first()), line.drop(1), themes.split(' ').toSet())
+    }
+
+    private companion object {
+        val THEMES = mapOf(
+            Motif.MATE to setOf("mate"),
+            Motif.SMOTHERED_MATE to setOf("smotheredMate"),
+            Motif.HANGING to setOf("hangingPiece"),
+            Motif.PINNED_GUARD to setOf("pin"),
+            Motif.PIN to setOf("pin"),
+            Motif.FORK to setOf("fork"),
+            Motif.SKEWER to setOf("skewer"),
+            Motif.DISCOVERED_ATTACK to setOf("discoveredAttack", "doubleCheck"),
+            Motif.REMOVED_GUARD to setOf("capturingDefender"),
+            Motif.OVERLOADED_GUARD to setOf("deflection", "attraction"),
+            Motif.DEFLECTION to setOf("deflection", "attraction"),
+            Motif.TRAPPED_PIECE to setOf("trappedPiece"),
+            Motif.PROMOTION to setOf("promotion", "advancedPawn"),
+        )
+    }
+}

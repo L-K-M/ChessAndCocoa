@@ -50,10 +50,10 @@ import ch.lkmc.chessandcocoa.coach.teach.EpisodeSummary
 import ch.lkmc.chessandcocoa.coach.teach.GameReview
 import ch.lkmc.chessandcocoa.coach.teach.ReviewMoment
 import ch.lkmc.chessandcocoa.coach.teach.Tone
+import ch.lkmc.chessandcocoa.ui.common.MoveHeading
 import ch.lkmc.chessandcocoa.ui.common.NotationChip
 import ch.lkmc.chessandcocoa.ui.common.ScreenTopBar
 import ch.lkmc.chessandcocoa.ui.common.SectionHeader
-import ch.lkmc.chessandcocoa.ui.common.toneColors
 import ch.lkmc.chessandcocoa.ui.game.difficultyLabel
 import ch.lkmc.chessandcocoa.ui.game.reasonLabel
 import ch.lkmc.chessandcocoa.ui.game.sideName
@@ -151,14 +151,13 @@ private fun Result(review: GameReview, context: ReviewContext) {
 /** One moment on a quiet timeline: a dot on a rail, the move, what it meant. */
 @Composable
 private fun Moment(moment: ReviewMoment, last: Boolean) {
-    val (container, content) = toneColors(moment.tone)
     Row(Modifier.height(IntrinsicSize.Min)) {
         Box(Modifier.width(RAIL_WIDTH).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
             if (!last) Box(Modifier.padding(top = Space.l).width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
             Box(Modifier.padding(top = Space.s).size(10.dp).clip(CircleShape).background(dotColor(moment.tone)))
         }
         Column(Modifier.padding(start = Space.s, bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            NotationChip(moment.label, container, content)
+            MoveHeading(moment.label, moment.title, moment.tone)
             Text(moment.text, style = MaterialTheme.typography.bodyLarge)
         }
     }

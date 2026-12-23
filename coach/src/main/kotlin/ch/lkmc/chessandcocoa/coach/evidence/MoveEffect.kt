@@ -4,6 +4,7 @@ package ch.lkmc.chessandcocoa.coach.evidence
 import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.chess.Position
+import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.facts.Facts
 
@@ -33,6 +34,13 @@ internal class MoveEffect(val before: Position, val move: Move) {
             .mapNotNull { (target, _) -> newSources(target).firstOrNull()?.let { it to target } }
     }
 
+    /** The [attacks] that could win something: on a piece worth more than the attacker, or on one that nothing guards. */
+    val threats by lazy {
+        attacks.filter { (from, target) ->
+            Facts.pieceValue(after.pieceAt(target)) > Facts.pieceValue(after.pieceAt(from)) || Facts.defenders(after, target).isEmpty()
+        }
+    }
+
     val guards by lazy {
         after.pieces(side).entries.filter { it.key != move.to && it.value.type != PieceType.KING }
             .sortedByDescending { it.value.type.value }
@@ -51,4 +59,45 @@ internal class MoveEffect(val before: Position, val move: Move) {
     }
 
     val center by lazy { Facts.center.filter { move.to in newSources(it) } }
+
+    /** A knight or bishop leaves its own back rank. */
+    val develops: Boolean
+        get() = piece in listOf(PieceType.KNIGHT, PieceType.BISHOP) && (if (side == Side.WHITE) 0 else 7).let { move.from.rank == it && move.to.rank != it }
+
+    /** Goes to where a guarded piece of its own kind can be exchanged. */
+    val offersTrade: Boolean
+        get() = piece != PieceType.PAWN && attacks.firstOrNull()?.let { (from, target) ->
+            from == move.to && after.pieceAt(target)?.type == piece && Facts.defenders(after, target).isNotEmpty()
+        } == true
+
+    val attacksPiece: Boolean get() = attacks.firstOrNull()?.let { Facts.isMinorOrMore(after.pieceAt(it.second)) } == true
+
+    val pushesPassedPawn: Boolean
+        get() = piece == PieceType.PAWN && Facts.isPassedPawn(after, move.to, side) &&
+            (if (side == Side.WHITE) move.to.rank else 7 - move.to.rank) >= PASSED_PAWN_RANK
+
+    /** A rook stands on a file without pawns. */
+    val opensFile: Boolean
+        get() = piece == PieceType.ROOK && after.pieces().none { (square, unit) -> square.file == move.to.file && unit.type == PieceType.PAWN }
+
+    /** A guarded pawn now stands in the way of an enemy bishop. */
+    val closedBishop by lazy {
+        if (piece != PieceType.PAWN || captured != null || Facts.defenders(after, move.to).isEmpty()) null
+        else before.squaresOf(side.opposite, PieceType.BISHOP).firstOrNull { bishop ->
+            move.to in before.attackedSquares(bishop) && (before.attackedSquares(bishop) - after.attackedSquares(bishop).toSet()).size >= 2
+        }
+    }
+
+    /** The moved piece is still there after the best answer, so what it does there counts. */
+    val stays by lazy { Facts.staysOn(after, move.to) }
+
+    /** Something changes for other pieces, beyond what the move captures and where it lands. */
+    val changesMore: Boolean
+        get() = checkers.isNotEmpty() || newPin != null || attacks.isNotEmpty() || guards != null || freedBishop != null ||
+            closedBishop != null || center.isNotEmpty() || develops || pushesPassedPawn
+
+    private companion object {
+        /** Past the middle, counted from the pawn's own side. */
+        const val PASSED_PAWN_RANK = 4
+    }
 }

@@ -5,11 +5,16 @@ import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.Piece
 import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.chess.Square
+import ch.lkmc.chessandcocoa.coach.analysis.ScoreMath
 import ch.lkmc.chessandcocoa.coach.decide.CandidateValue
 import ch.lkmc.chessandcocoa.coach.plan.DependencyKind
 import ch.lkmc.chessandcocoa.coach.plan.PlanAction
 import ch.lkmc.chessandcocoa.coach.plan.PlanFamily
 import ch.lkmc.chessandcocoa.coach.plan.PolicyBlock
+import ch.lkmc.chessandcocoa.coach.tactics.Principle
+import ch.lkmc.chessandcocoa.coach.tactics.Reason
+import ch.lkmc.chessandcocoa.coach.tactics.Reply
+import ch.lkmc.chessandcocoa.coach.tactics.Tactic
 import ch.lkmc.chessandcocoa.engine.Score
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -38,7 +43,10 @@ data class QualityAssessment(
     val bestMove: Move,
     val bestSan: String,
     val confidence: Confidence,
-)
+) {
+    /** Won or lost whichever of the two moves is played, so that only something concrete is worth a word. */
+    val isDecided: Boolean get() = ScoreMath.isDecided(bestScore, playedScore)
+}
 
 /** Typed tactical facts about the played move; each names its participants. */
 @Serializable
@@ -53,12 +61,20 @@ sealed interface TacticalFinding {
         val matingPiece: Piece,
         /** Pieces of the mating side that protect the mating square. */
         val supporters: List<Square>,
+        val reason: Reason? = null,
+        /** The best move loses to a forced mate as well. */
+        val unavoidable: Boolean = false,
     ) : TacticalFinding
 
     /** Analysis shows a forced mate against the mover, longer than one move. */
     @Serializable
     @SerialName("allows_forced_mate")
-    data class AllowsForcedMate(val mateIn: Int, val line: List<Move>, val lineSan: List<String>) : TacticalFinding
+    data class AllowsForcedMate(
+        val mateIn: Int,
+        val line: List<Move>,
+        val lineSan: List<String>,
+        val reason: Reason? = null,
+    ) : TacticalFinding
 
     /** The engine's expected reply wins the piece the move left exposed. */
     @Serializable
@@ -73,9 +89,20 @@ sealed interface TacticalFinding {
         val alreadyExposed: Boolean = false,
         /** A stronger move, the same capture, and a legal recapture. Conditional, not a predicted reply. */
         val recaptureLine: List<Move> = emptyList(),
+        val reason: Reason? = null,
     ) : TacticalFinding
 
-    /** A clearly better capture or mate was available. */
+    /** The engine's expected reply sets up a win of material, more than a single capture. */
+    @Serializable
+    @SerialName("allows_tactic")
+    data class AllowsTactic(val reason: Reason) : TacticalFinding
+
+    /** The played move itself makes a threat that wins material. */
+    @Serializable
+    @SerialName("plays_tactic")
+    data class PlaysTactic(val tactic: Tactic) : TacticalFinding
+
+    /** A better move would have won material or mated. */
     @Serializable
     @SerialName("missed_win")
     data class MissedWin(
@@ -85,6 +112,7 @@ sealed interface TacticalFinding {
         val captured: Piece?,
         /** Evidence: the winning line, starting with [move]. */
         val line: List<Move>,
+        val tactic: Tactic? = null,
     ) : TacticalFinding
 
     /** The move captures material that the static exchange keeps. */
@@ -182,4 +210,8 @@ data class MoveAssessment(
     val nodes: Long,
     /** Short root variation in UCI. Older saves recorded just the choice. */
     val coachLine: List<String> = listOf(quality.bestMove.uci),
+    /** For a weaker move: what the opponent's best reply achieves. */
+    val reply: Reply? = null,
+    /** For a weaker move: an opening or king-safety fact that separates it from the best one. */
+    val principle: Principle? = null,
 )

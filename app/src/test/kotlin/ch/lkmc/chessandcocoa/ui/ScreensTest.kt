@@ -23,6 +23,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -412,10 +413,12 @@ class ScreensTest {
         compose.onNodeWithContentDescription("a3, empty").performClick()
         compose.waitUntil(TIMEOUT) { session.state.value.record?.ply == 2 && session.state.value.phase == Phase.HUMAN_TURN }
         val live = session.state.value.record!!
-        compose.onNodeWithText("Compare").assertIsDisplayed()
+        // The note on this move offers the comparison, so no second card repeats both moves.
+        compose.onNodeWithText("Coach chose f3", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Compare f3").assertIsDisplayed()
         compose.onNodeWithContentDescription("f2, white pawn").assert(hasStateDescription("Coach’s last choice, from f2 to f3"))
         compose.onRoot().captureRoboImage(shot("last-choice"))
-        compose.onNodeWithText("Compare").performClick()
+        compose.onNodeWithText("Compare f3").performClick()
         compose.onNodeWithContentDescription("a2, white pawn").assert(hasClickAction().not())
         compose.onNodeWithText("Coach · f3").assertIsSelected()
         compose.onNodeWithText("You · a3 ", substring = true).assertIsDisplayed()
@@ -433,11 +436,11 @@ class ScreensTest {
         compose.onNodeWithText("Back to game").performClick()
         assertEquals(live, session.state.value.record)
         compose.onNodeWithContentDescription("f2, white pawn").performClick()
-        compose.onNodeWithText("Compare").assertDoesNotExist()
+        compose.onNodeWithText("Compare f3").assertDoesNotExist()
         compose.onNodeWithContentDescription("f2, white pawn").performClick()
-        compose.onNodeWithText("Compare").assertIsDisplayed()
+        compose.onNodeWithText("Compare f3").assertIsDisplayed()
         compose.onNodeWithText("Take back").performClick()
-        compose.onNodeWithText("Compare").assertDoesNotExist()
+        compose.onNodeWithText("Compare f3").assertDoesNotExist()
     }
 
     @Test
@@ -468,7 +471,17 @@ class ScreensTest {
 
         val record = session.state.value.record!!
         val explanation = record.events.first { it.ply == 1 }.brief
+        // The idea has a name and a habit to take along; hiding the note hides both.
+        compose.onNodeWithText("Unguarded piece").assertIsDisplayed()
+        compose.onNodeWithText("look first at what it attacks", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Hide").performClick()
+        compose.onNodeWithText("Unguarded piece").assertDoesNotExist()
+        compose.onNodeWithText("look first at what it attacks", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Show").performClick()
+
         compose.onNodeWithText(explanation).performScrollTo().assert(hasClickAction()).performClick()
+        compose.onNodeWithText("Unguarded piece").assertExists()
+        compose.onNodeWithText("look first at what it attacks", substring = true).assertExists()
         compose.onNodeWithText("Your move").assertIsSelected()
         compose.onNodeWithContentDescription("e4, white pawn").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "target"))
         compose.onNodeWithContentDescription("d5, black pawn").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "attacker"))
@@ -513,7 +526,7 @@ class ScreensTest {
         compose.waitUntil(TIMEOUT) { session.state.value.record?.ply == 2 && session.state.value.phase == Phase.HUMAN_TURN }
         compose.waitForIdle()
 
-        compose.onNodeWithText("Compare").performScrollTo().performClick()
+        compose.onNodeWithText("Compare f3").performScrollTo().performClick()
         compose.onNodeWithText("Coach · f3").performScrollTo().assertIsSelected()
         compose.onNodeWithText("Next step").performClick()
         compose.onNodeWithContentDescription("f3, white pawn").assertIsDisplayed()
@@ -638,7 +651,7 @@ class ScreensTest {
         compose.onRoot().captureRoboImage(shot("position"))
         compose.runOnIdle { session.updatePreferences(state.preferences.copy(commentary = CommentaryLevel.QUIET)) }
         compose.onNodeWithText(reading.question).assertDoesNotExist()
-        compose.onNodeWithText("Compare").assertDoesNotExist()
+        compose.onNodeWithText("Compare", substring = true).assertDoesNotExist()
         compose.runOnIdle { session.updatePreferences(state.preferences) }
 
         for ((label, level) in listOf("Hint" to HintLevel.THREAT, "Find an idea" to HintLevel.IDEA, "Suggest moves" to HintLevel.MOVE)) {
@@ -767,9 +780,8 @@ class ScreensTest {
         session.updatePreferences(session.state.value.preferences.copy(disclosure = DisclosureSetting.WITH_MOVE))
         session.newGame(SideChoice.BLACK, Difficulty.STEADY, startFen = INTENT_FEN)
         show(appearance, fontScale) { GameScreen(session, navigation()) }
-        compose.waitUntil(TIMEOUT) { session.state.value.phase == Phase.HUMAN_TURN }
-        compose.waitForIdle()
-        compose.onNodeWithText("My idea").assertIsDisplayed()
+        // The session answers from another thread, so its state can be ready before the screen is.
+        compose.waitUntil(TIMEOUT) { compose.onNodeWithText("My idea").isDisplayed() }
         val corner = compose.onNodeWithContentDescription("h8, black rook").getBoundsInRoot()
         val toolbar = compose.onNodeWithText("Hint").getBoundsInRoot()
         assertTrue(corner.bottom <= toolbar.top || corner.right <= toolbar.left, "the board overlaps the toolbar")

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +45,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import ch.lkmc.chessandcocoa.R
 import ch.lkmc.chessandcocoa.chess.OutcomeReason
@@ -66,8 +71,7 @@ import ch.lkmc.chessandcocoa.ui.board.ChoiceGlyph
 import ch.lkmc.chessandcocoa.ui.board.MarkGlyph
 import ch.lkmc.chessandcocoa.ui.board.pieceName
 import ch.lkmc.chessandcocoa.ui.board.roleLabel
-import ch.lkmc.chessandcocoa.ui.common.NotationChip
-import ch.lkmc.chessandcocoa.ui.common.toneColors
+import ch.lkmc.chessandcocoa.ui.common.MoveHeading
 import ch.lkmc.chessandcocoa.ui.theme.CocoaTheme
 import ch.lkmc.chessandcocoa.ui.theme.Space
 import ch.lkmc.chessandcocoa.ui.theme.TABULAR_FIGURES
@@ -180,11 +184,12 @@ fun CoachPanel(
     ) {
         protection?.let { ProtectionNote(it) }
         state.hint?.let { HintNote(it) }
-        comparison?.let { LastChoice(it, onCompare) }
+        val explained = comparison != null && state.events.any(comparison::belongsTo)
+        if (comparison != null && !explained) LastChoice(comparison, onCompare)
         if (marks.isNotEmpty() && protection == null) MarkLegend(marks.map { it.role }.toSet())
         state.opponentIntent?.let { IntentNote(it) }
         if (state.events.isNotEmpty()) {
-            Notes(state.events, feedbackHidden, onToggleFeedback, onShowWhy)
+            Notes(state.events, feedbackHidden, onToggleFeedback, onShowWhy, comparison, onCompare)
         }
         val reading = state.reading
         if (reading != null && state.preferences.commentary != CommentaryLevel.QUIET && !feedbackHidden && state.hint == null && protection == null) {
@@ -291,24 +296,46 @@ private fun IntentNote(intent: OpponentIntent) {
 
 /** Teaching events as one quiet surface: the move, then what it means, then the way to see why. */
 @Composable
-private fun Notes(events: List<TeachingEvent>, hidden: Boolean, onToggle: () -> Unit, onShowWhy: (TeachingEvent) -> Unit) {
+private fun Notes(
+    events: List<TeachingEvent>,
+    hidden: Boolean,
+    onToggle: () -> Unit,
+    onShowWhy: (TeachingEvent) -> Unit,
+    comparison: MoveComparison?,
+    onCompare: () -> Unit,
+) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.widthIn(max = Space.readingWidth)) {
         Column(Modifier.padding(start = Space.l, end = Space.s, top = Space.s, bottom = Space.m)) {
             events.forEachIndexed { index, event ->
                 if (index > 0) HorizontalDivider(Modifier.padding(vertical = Space.s, horizontal = Space.xs), color = MaterialTheme.colorScheme.outlineVariant)
-                Note(event, hidden, onShowWhy = { onShowWhy(event) }, toggle = if (index == 0) onToggle else null)
+                Note(
+                    event,
+                    hidden,
+                    onShowWhy = { onShowWhy(event) },
+                    toggle = if (index == 0) onToggle else null,
+                    comparison = comparison?.takeIf { it.belongsTo(event) },
+                    onCompare = onCompare,
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Note(event: TeachingEvent, hidden: Boolean, onShowWhy: () -> Unit, toggle: (() -> Unit)?) {
-    val (container, content) = toneColors(event.tone)
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+private fun Note(
+    event: TeachingEvent,
+    hidden: Boolean,
+    onShowWhy: () -> Unit,
+    toggle: (() -> Unit)?,
+    comparison: MoveComparison?,
+    onCompare: () -> Unit,
+) {
+    // The touch target of "Hide" already sets the heading apart from the text under it.
+    Column {
         Row(Modifier.heightIn(min = Space.touchTarget), verticalAlignment = Alignment.CenterVertically) {
-            if (event.moveLabel.isNotEmpty()) NotationChip(event.moveLabel, container, content)
-            Spacer(Modifier.weight(1f))
+            // The name of the idea would give away what "Hide" is meant to hide.
+            MoveHeading(event.moveLabel, event.title.takeUnless { hidden }, event.tone, Modifier.weight(1f))
             toggle?.let {
                 TextButton(onClick = it) {
                     Icon(painterResource(if (hidden) R.drawable.ic_visibility else R.drawable.ic_visibility_off), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
@@ -329,13 +356,40 @@ private fun Note(event: TeachingEvent, hidden: Boolean, onShowWhy: () -> Unit, t
                 .padding(end = Space.s)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
-        if (canShowWhy) {
-            FilledTonalButton(onClick = onShowWhy, modifier = Modifier.heightIn(min = Space.touchTarget)) {
-                Text(stringResource(R.string.feedback_show_why))
-                Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = null, modifier = Modifier.padding(start = ButtonDefaults.IconSpacing).size(ButtonDefaults.IconSize))
+        event.nextTime?.let { NextTime(it, Modifier.padding(top = Space.s, end = Space.s)) }
+        if (!canShowWhy && comparison == null) return@Column
+
+        FlowRow(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            if (canShowWhy) {
+                FilledTonalButton(onClick = onShowWhy, contentPadding = NOTE_BUTTON_PADDING, modifier = Modifier.heightIn(min = Space.touchTarget)) {
+                    Text(stringResource(R.string.feedback_show_why))
+                    Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = null, modifier = Modifier.padding(start = ButtonDefaults.IconSpacing).size(ButtonDefaults.IconSize))
+                }
+            }
+            comparison?.let {
+                // The dashed arrow is the one on the board, so it says which move this is.
+                TextButton(onClick = onCompare, contentPadding = NOTE_BUTTON_PADDING, modifier = Modifier.heightIn(min = Space.touchTarget)) {
+                    ChoiceGlyph()
+                    Text(stringResource(R.string.choice_compare_with, it.choiceSan), modifier = Modifier.padding(start = Space.s))
+                }
             }
         }
     }
+}
+
+/** The habit that would have prevented the mistake, set apart from what happened in this position. */
+@Composable
+private fun NextTime(advice: String, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.feedback_next_time)
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(label) }
+            append(" ")
+            append(advice)
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -380,13 +434,12 @@ fun MarkLegend(roles: Set<SquareRole>, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EvidencePanel(event: TeachingEvent, frames: List<EvidenceFrame>, step: Int, line: EvidenceLine, onStep: (Int) -> Unit, onLine: (EvidenceLine) -> Unit) {
-    val (container, content) = toneColors(event.tone)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.gutter, vertical = Space.s),
         verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         Column(Modifier.widthIn(max = Space.readingWidth), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-            if (event.moveLabel.isNotEmpty()) NotationChip(event.moveLabel, container, content)
+            MoveHeading(event.moveLabel, event.title, event.tone)
             Text(event.brief, style = MaterialTheme.typography.bodyLarge)
         }
 
@@ -429,6 +482,7 @@ fun EvidencePanel(event: TeachingEvent, frames: List<EvidenceFrame>, step: Int, 
         event.expanded.forEach { line ->
             Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(max = Space.readingWidth))
         }
+        event.nextTime?.let { NextTime(it, Modifier.widthIn(max = Space.readingWidth)) }
     }
 }
 
@@ -512,3 +566,6 @@ fun reasonLabel(reason: OutcomeReason): Int = when (reason) {
 private val STATUS_HEIGHT = 40.dp
 private val PROGRESS_SIZE = 18.dp
 private val TURN_DOT = 14.dp
+
+/** Narrower than the default, so that both actions of a note share a line on a phone. */
+private val NOTE_BUTTON_PADDING = PaddingValues(horizontal = Space.l, vertical = Space.s)

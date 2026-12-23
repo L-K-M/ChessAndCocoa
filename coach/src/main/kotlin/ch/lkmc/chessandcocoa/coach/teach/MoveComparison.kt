@@ -26,15 +26,20 @@ data class MoveComparison(
     val choice: Move get() = (alternative ?: played).line.moves.first()
     val playedSan get() = played.line.sans.first()
     val choiceSan get() = (alternative ?: played).line.sans.first()
+
+    /** A note on the same, weaker move already names both moves, so it can offer the comparison itself. */
+    fun belongsTo(event: TeachingEvent): Boolean =
+        alternative != null && !similarScores && event.ply == played.line.fromPly + 1
 }
 
+/** [game] has the player to move. */
 internal fun example(game: Game, moves: List<String>): MoveExample? {
     val line = ClaimVerifier.example(game, moves) ?: return null
     var position = game.current
     val notes = line.moves.mapIndexed { index, move ->
         val change = ClaimVerifier.effect(position, move) ?: return null
         position = change.after
-        Renderer.annotate(change, line.sans[index])
+        Renderer.annotate(change, line.sans[index], coach = game.current.sideToMove.opposite)
     }
     return MoveExample(line, notes)
 }

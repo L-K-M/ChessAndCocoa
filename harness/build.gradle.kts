@@ -27,4 +27,5 @@ tasks.named<JavaExec>("run") {
 dependencies {
     implementation(project(":coach"))
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.serialization.json)
 }

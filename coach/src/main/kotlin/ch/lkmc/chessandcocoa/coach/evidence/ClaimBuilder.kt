@@ -14,6 +14,11 @@ import ch.lkmc.chessandcocoa.coach.decide.SelectionBasis
 import ch.lkmc.chessandcocoa.coach.facts.Facts
 import ch.lkmc.chessandcocoa.coach.plan.PlanInstance
 import ch.lkmc.chessandcocoa.coach.plan.PlanStatus
+import ch.lkmc.chessandcocoa.coach.tactics.Principle
+import ch.lkmc.chessandcocoa.coach.tactics.Principles
+import ch.lkmc.chessandcocoa.coach.tactics.Reasons
+import ch.lkmc.chessandcocoa.coach.tactics.ReplyEffect
+import ch.lkmc.chessandcocoa.coach.tactics.Tactic
 
 /**
  * Turns assessments and frozen decision records into evidence-bearing
@@ -46,7 +51,32 @@ object ClaimBuilder {
             lossCp = assessment.quality.lossCp,
             marks = listOf(MarkedSquare(assessment.quality.bestMove.from, SquareRole.MOVED), MarkedSquare(assessment.quality.bestMove.to, SquareRole.MOVED)),
             continuation = continuation(parent, listOf(assessment.quality.bestMove)),
+            decided = assessment.quality.isDecided,
+            played = assessment.move,
         )
+
+        assessment.reply?.let { reply ->
+            val strike = reply.line.first()
+            val takesBack = recaptures(parent, assessment.move, strike)
+            val cause = Reasons.cause(parent.current, assessment.move, reply)
+            if (reply.effect == ReplyEffect.PLAIN && cause == null && !isTelling(MoveEffect(after.current, strike), takesBack)) return@let
+            claims += Claim.StrongReply(
+                reply = reply,
+                marks = listOf(MarkedSquare(strike.from, SquareRole.ATTACKER), MarkedSquare(strike.to, SquareRole.THREAT)) +
+                    listOf(reply.square).filter { it != strike.to }.map { MarkedSquare(it, SquareRole.TARGET) },
+                continuation = continuation(after, reply.line),
+                cause = cause,
+                takesBack = takesBack,
+            )
+        }
+        assessment.principle?.let { principle ->
+            val pieces = after.current
+            val squares = Principles.pieces(principle, parent.current, assessment.move)
+            claims += Claim.PrincipleMissed(
+                principle, assessment.quality.bestMove, squares.map { it to pieces.pieceAt(it)!!.type },
+                marks = squares.map { MarkedSquare(it, SquareRole.TARGET) },
+            )
+        }
 
         planClaims(parent, after, assessment, prior, priorPlan)?.let { claims += it }
 
@@ -77,6 +107,8 @@ object ClaimBuilder {
             marks = listOf(MarkedSquare(finding.mateMove.from, SquareRole.ATTACKER), MarkedSquare(finding.mateMove.to, SquareRole.TARGET)) +
                 finding.supporters.map { MarkedSquare(it, SquareRole.ATTACKER) },
             continuation = continuation(after, listOf(finding.mateMove)),
+            reason = finding.reason,
+            unavoidable = finding.unavoidable,
         )
 
         is TacticalFinding.AllowsForcedMate -> finding.line.drop(1).takeIf { it.isNotEmpty() }?.let { reply ->
@@ -84,8 +116,21 @@ object ClaimBuilder {
                 mateIn = finding.mateIn,
                 marks = listOf(MarkedSquare(reply.first().from, SquareRole.ATTACKER), MarkedSquare(reply.first().to, SquareRole.TARGET)),
                 continuation = continuation(after, reply),
+                reason = finding.reason,
             )
         }
+
+        is TacticalFinding.AllowsTactic -> Claim.AllowsTactic(
+            reason = finding.reason,
+            marks = tacticMarks(finding.reason.tactic),
+            continuation = continuation(after, finding.reason.tactic.line),
+        )
+
+        is TacticalFinding.PlaysTactic -> Claim.PlaysTactic(
+            tactic = finding.tactic,
+            marks = tacticMarks(finding.tactic),
+            continuation = continuation(parent, finding.tactic.line),
+        )
 
         is TacticalFinding.LeavesPieceExposed -> Claim.ExposesPiece(
             piece = finding.piece.type,
@@ -96,6 +141,7 @@ object ClaimBuilder {
             continuation = continuation(after, listOf(finding.capture)),
             alreadyExposed = finding.alreadyExposed,
             defense = finding.recaptureLine.takeIf { it.isNotEmpty() }?.let { continuation(parent, it) },
+            reason = finding.reason,
         )
 
         is TacticalFinding.MissedWin -> Claim.MissedWin(
@@ -104,6 +150,8 @@ object ClaimBuilder {
             captured = finding.captured?.type,
             marks = listOf(MarkedSquare(finding.move.from, SquareRole.MOVED), MarkedSquare(finding.move.to, SquareRole.TARGET)),
             continuation = continuation(parent, finding.line.ifEmpty { listOf(finding.move) }),
+            tactic = finding.tactic,
+            takesBack = parent.moves.lastOrNull()?.let { it.to == finding.move.to && parent.positions[parent.ply - 1].isCapture(it) } == true,
         )
 
         is TacticalFinding.WinsMaterial -> Claim.WinsMaterial(finding.captured.type, finding.square, listOf(MarkedSquare(finding.square, SquareRole.TARGET)))
@@ -176,6 +224,21 @@ object ClaimBuilder {
         return listOf(revealed, effect)
     }
 
+    /** A plain recapture was to be expected, and a reply that changes nothing says nothing about the move. */
+    private fun isTelling(reply: MoveEffect, takesBack: Boolean): Boolean = when {
+        takesBack -> reply.changesMore && reply.stays
+        else -> reply.changesMore || reply.captured != null || reply.move.promotion != null || reply.before.isCastling(reply.move)
+    }
+
+    private fun recaptures(before: Game, move: Move, reply: Move) = before.current.isCapture(move) && reply.to == move.to
+
+    /** The first move of the tactic and what it is after. */
+    private fun tacticMarks(tactic: Tactic): List<MarkedSquare> {
+        val strike = tactic.line.first()
+        return listOf(MarkedSquare(strike.from, SquareRole.ATTACKER), MarkedSquare(strike.to, SquareRole.THREAT)) +
+            tactic.targets.filter { it != strike.to }.map { MarkedSquare(it, SquareRole.TARGET) }
+    }
+
     private fun attackersOf(game: Game, target: Square, side: Side): List<MarkedSquare> =
         Facts.effectiveAttackers(game.current, target, side).map { MarkedSquare(it, SquareRole.ATTACKER) }
 
@@ -192,7 +255,7 @@ object ClaimBuilder {
 
     /** Claims considered serious enough to state first and plainly (Section 4.3). */
     fun isSerious(claim: Claim): Boolean = when (claim) {
-        is Claim.AllowsMate, is Claim.AllowsForcedMate, is Claim.ExposesPiece -> true
+        is Claim.AllowsMate, is Claim.AllowsForcedMate, is Claim.ExposesPiece, is Claim.AllowsTactic -> true
         is Claim.MoveQuality -> claim.category >= QualityCategory.MISTAKE
         is Claim.MissedWin -> true
         else -> false

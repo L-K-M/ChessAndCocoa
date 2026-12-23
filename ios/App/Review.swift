@@ -28,7 +28,7 @@ struct ReviewScreen: View {
                     if !review.moments.isEmpty {
                         heading("Moments to look at")
                         ForEach(review.moments, id: \.ply) { moment in
-                            Notation(label: moment.label, tone: moment.tone)
+                            MoveHeading(label: moment.label, title: moment.title, tone: moment.tone)
                             Text(moment.text)
                         }
                     }

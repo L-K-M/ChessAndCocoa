@@ -3,6 +3,7 @@ package ch.lkmc.chessandcocoa.coach
 
 import ch.lkmc.chessandcocoa.chess.Game
 import ch.lkmc.chessandcocoa.chess.Move
+import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
 import ch.lkmc.chessandcocoa.coach.render.Renderer
 import ch.lkmc.chessandcocoa.coach.render.effect
@@ -41,7 +42,7 @@ class PositionTeachingTest {
         assertTrue("bishop on f8" in reading.changes.last())
         val line = gameOf("e4", "e5", "Nf3", "Nc6")
         assertEquals(
-            listOf("You · 2. Nf3 attacks the pawn on e5.", "Me · 2... Nc6 defends the attacked pawn on e5."),
+            listOf("You · 2. Nf3 attacks my pawn on e5.", "Me · 2... Nc6 defends my attacked pawn on e5."),
             Renderer.readBoard(line).changes,
         )
         val black = Renderer.readBoard(line.undo())
@@ -69,11 +70,25 @@ class PositionTeachingTest {
     @Test
     fun moveEffectsRespectPinsAndSpecialMoves() {
         fun note(game: Game, uci: String) =
-            Renderer.effect(requireNotNull(ClaimVerifier.effect(game.current, Move.parseUci(uci))))
-        assertTrue("pins the knight on c6" in note(gameOf("e4", "d6", "Nf3", "Nc6"), "f1b5"))
+            Renderer.effect(requireNotNull(ClaimVerifier.effect(game.current, Move.parseUci(uci))), coach = Side.BLACK)
+        assertEquals("pins my knight on c6 to my king", note(gameOf("e4", "d6", "Nf3", "Nc6"), "f1b5"))
         assertTrue("pawn on d5 en passant" in note(gameOf("e4", "a6", "e5", "d5"), "e5d6"))
         assertTrue("rook to f1" in note(gameOf("e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6"), "e1g1"))
         assertTrue("promotes the pawn to a knight" in note(Game.new("7k/3P4/8/8/8/8/8/6K1 w - - 0 1"), "d7d8n"))
+    }
+
+    @Test
+    fun everyPieceBelongsToSomebody() {
+        fun note(game: Game, uci: String, coach: Side) =
+            Renderer.effect(requireNotNull(ClaimVerifier.effect(game.current, Move.parseUci(uci))), coach)
+        val opening = gameOf("e4", "e5", "Nf3", "Nc6")
+        assertEquals("takes my pawn on e5", note(opening, "f3e5", coach = Side.BLACK))
+        assertEquals("takes your pawn on e5", note(opening, "f3e5", coach = Side.WHITE))
+
+        // The bishop that gives the check, or makes the pin, only needs naming when another piece moved.
+        val discovery = Game.new("4k3/8/8/8/4N3/8/4Q3/4K3 w - - 0 1")
+        assertEquals("gives check with your queen on e2", note(discovery, "e4c5", coach = Side.BLACK))
+        assertEquals("gives check", note(Game.new("4k3/8/8/8/8/8/3Q4/4K3 w - - 0 1"), "d2e2", coach = Side.BLACK))
     }
 
     @Test

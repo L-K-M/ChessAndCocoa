@@ -1,0 +1,526 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ch.lkmc.chessandcocoa.coach
+
+import ch.lkmc.chessandcocoa.chess.Game
+import ch.lkmc.chessandcocoa.chess.Move
+import ch.lkmc.chessandcocoa.chess.PieceType
+import ch.lkmc.chessandcocoa.chess.Square
+import ch.lkmc.chessandcocoa.coach.analysis.AnalystBudgets
+import ch.lkmc.chessandcocoa.coach.analysis.Analyst
+import ch.lkmc.chessandcocoa.coach.analysis.Searcher
+import ch.lkmc.chessandcocoa.coach.assess.MoveAssessor
+import ch.lkmc.chessandcocoa.coach.evidence.Claim
+import ch.lkmc.chessandcocoa.coach.evidence.ClaimBuilder
+import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
+import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
+import ch.lkmc.chessandcocoa.coach.evidence.SquareRole
+import ch.lkmc.chessandcocoa.coach.tactics.Cause
+import ch.lkmc.chessandcocoa.coach.tactics.CauseKind
+import ch.lkmc.chessandcocoa.coach.tactics.Motif
+import ch.lkmc.chessandcocoa.coach.tactics.Principle
+import ch.lkmc.chessandcocoa.coach.tactics.ReplyEffect
+import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
+import ch.lkmc.chessandcocoa.coach.teach.Habit
+import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
+import ch.lkmc.chessandcocoa.coach.teach.TeachingPolicy
+import ch.lkmc.chessandcocoa.engine.AnalysisRequest
+import ch.lkmc.chessandcocoa.engine.AnalysisResult
+import ch.lkmc.chessandcocoa.engine.CandidateLine
+import ch.lkmc.chessandcocoa.engine.Score
+import ch.lkmc.chessandcocoa.engine.ScoreBound
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * What a player reads after a move, from fixed engine lines: the whole way
+ * from the board to the words. Most positions are from games between
+ * beginners, with the lines Stockfish gave for them.
+ */
+class ExplanationTest {
+
+    @Test
+    fun theGuardThatLeftIsNamed() {
+        val told = explain(
+            "rn2kbnr/ppp2ppp/8/2q1pb2/8/2NPBN2/PPP2PPP/R2QKB1R b KQkq - 2 6",
+            played = "Qc6 Nxe5 Qf6 Qf3 c6 Nc4", at = -406, best = "Qa5 d4 Nd7 a3 c6 dxe5 Nxe5", bestAt = -113,
+        )
+        told.reads(
+            "Your queen was guarding your pawn on e5 until it moved. Nothing guards it, so I can take it with Nxe5. " +
+                "Qa5 would let you recapture: if I play Nxe5, you could play Qxe5.",
+            "Unguarded piece", Habit.ASK_WHAT_IT_GUARDS,
+        )
+        assertEquals(listOf("Qa5", "Nxe5", "Qxe5"), told.event.alternative?.sans)
+    }
+
+    @Test
+    fun theBetterMoveIsNamedOnce() {
+        // The note already says what Qa5 does about the loss. How much better it is adds nothing, except to someone who asked for numbers.
+        val saved = explain(
+            "rn2kbnr/ppp2ppp/8/2q1pb2/8/2NPBN2/PPP2PPP/R2QKB1R b KQkq - 2 6",
+            played = "Qc6 Nxe5 Qf6 Qf3 c6 Nc4", at = -406, best = "Qa5 d4 Nd7 a3 c6 dxe5 Nxe5", bestAt = -113,
+        )
+        assertEquals(emptyList(), saved.event.expanded)
+        val numbers = TeachingPolicy.select(saved.claims, ExperiencePreferences(showNumbers = true), "e", saved.game.ply, 1)!!
+        assertTrue("by the engine's estimate" in numbers.expanded.single(), "${numbers.expanded}")
+
+        // Here the note only says what went wrong, so the stronger move still needs a mention.
+        val opened = explain(
+            "rn2kbnr/pp3p1p/2p1bqp1/8/2B1p3/6Q1/PPP2PPP/RNB1K1NR w KQkq - 2 9",
+            played = "b3 Qxa1 Ne2 Bxc4 Nbc3 Bxe2 Kxe2", at = -692, best = "Bb3 Qe7 Nc3 Nd7 Nge2 Ngf6", bestAt = -80,
+        )
+        assertTrue(opened.event.expanded.single().startsWith("Bb3 was much stronger."), "${opened.event.expanded}")
+    }
+
+    @Test
+    fun theStrongerMoveGetsNoCreditForWhatThePlayedOneDidToo() {
+        // Queen and rook both take the bishop and pin the pawn.
+        val sameCapture = explain(
+            "rn2k2r/ppp2ppp/5n2/3q4/4p3/3P3P/PPP1bPPK/RNBQR3 w kq - 0 12",
+            played = "Rxe2 O-O", at = -2, best = "Qxe2 Nc6 dxe4 Qe6 f3 O-O-O", bestAt = 201,
+        )
+        assertTrue(sameCapture.event.brief.endsWith(" Qxe2 was clearly stronger."), sameCapture.event.brief)
+
+        // Both squares bring the bishop out. Only one of them reaches e5.
+        val sameBishop = explain(
+            "2k1r2r/pp1n1Npp/8/1Bbp1b2/8/8/PP3PPP/R1B1R1K1 w - - 1 16",
+            played = "Bd2 Rxe1+", at = 13, best = "Bf4 Rxe1+ Rxe1 Rf8 Nd6+ Bxd6", bestAt = 325,
+        )
+        assertTrue(sameBishop.event.brief.endsWith(" Bf4 was much stronger. It adds control of e5 in the center."), sameBishop.event.brief)
+
+        // Both take on a3. What is left of the difference, a look at a guarded pawn, threatens nothing.
+        val sameSquare = explain(
+            "rn1qk1nr/ppp2ppp/4p3/3p1b2/3P4/bQP5/PP2PPPP/R1B1KBNR w KQkq - 0 5",
+            played = "bxa3 Nd7 Bf4 Ngf6 e3 O-O", at = -94, best = "Qxa3 Nd7 Bf4 Ngf6 e3 c5", bestAt = 30,
+        )
+        assertTrue(sameSquare.event.brief.endsWith(" Qxa3 was clearly stronger."), sameSquare.event.brief)
+    }
+
+    @Test
+    fun aCheckIsNotAReasonByItself() {
+        val guards = explain(
+            "r2q1k2/pp3r2/2pp4/7Q/1P3P1b/6N1/PB5P/1R2KB1R b K - 0 20",
+            played = "Rxf4 Qh6+ Ke8 Qxf4 Bg5 Qe4+", at = -1006, best = "Qe7+ Kd1 Rh7 Qf5+ Rf7 Qg6", bestAt = -817,
+        )
+        assertEquals(listOf("Qe7+ was stronger. It defends your attacked rook on f7 and gives check."), guards.event.expanded)
+        val bare = explain(
+            "2k3r1/ppp2p1p/2n1bBp1/b1P1P3/5NqP/4K3/4B1P1/7R b - - 4 31",
+            played = "g5 Bxg4 gxf4+ Kxf4 Bxg4 Kg3", at = 880, best = "Bd2+ Kxd2 Qxf4+ Kd1 Bb3+ Ke1", bestAt = 1304,
+        )
+        assertEquals(listOf("Bd2+ was stronger."), bare.event.expanded)
+
+        // What a check does is take the choice away.
+        val reply = explain(
+            "rr6/2kbqp1p/p7/Bp2p1PP/2P1P3/3B4/8/3QKR2 b - - 0 31",
+            played = "Kc6 Rf6+", at = 175, best = "Kb7 Qa1 Rc8 Qb2 Ra7 cxb5", bestAt = 282,
+        )
+        assertEquals("I could answer Rf6+, and you would have to deal with the check first. Kb7 was stronger.", reply.event.brief)
+        assertEquals(Habit.EXPECT_THE_REPLY, reply.event.habit)
+    }
+
+    @Test
+    fun aThreatThatWasMissedIsToldApartFromOneTheMoveMade() {
+        explain(
+            "rn1qk2r/pbp2pbp/1p1ppnp1/8/1P1P1P2/P1P1P1P1/7P/RNBQKBNR w KQkq - 1 8",
+            played = "h4 Bxh1 Nf3 O-O Ra2 a5 b5 Bxf3 Qxf3", at = -902, best = "Nf3 Nbd7 Bg2 O-O O-O c5", bestAt = -113,
+        ).reads(
+            "Your rook on h1 was already in danger, and this move didn’t save it. Nothing guards it, so I can take it with Bxh1. " +
+                "Nf3 would have blocked the line of my bishop.",
+            "Unguarded piece", Habit.READ_THE_THREAT,
+        )
+        explain(
+            "rn2kbnr/pp3p1p/2p1bqp1/8/2B1p3/6Q1/PPP2PPP/RNB1K1NR w KQkq - 2 9",
+            played = "b3 Qxa1 Ne2 Bxc4 Nbc3 Bxe2 Kxe2", at = -692, best = "Bb3 Qe7 Nc3 Nd7 Nge2 Ngf6", bestAt = -80,
+        ).reads(
+            "Moving your pawn opened the line to your rook on a1. Nothing guards it, so I can take it with Qxa1.",
+            "Unguarded piece", Habit.WATCH_THE_LINES,
+        )
+        explain(
+            "4r1k1/5p1p/p2Bp1p1/3b4/2p5/5P1Q/r1P3PP/1R1R2K1 w - - 0 26",
+            played = "Rb2 Rxb2 Be5 Rb5 Qh6 f6 Bxf6", at = 857, best = "Qh6 f6 Be7 e5 Bxf6 Kf7", bestAt = 1626,
+        ).reads("Your rook isn’t safe on b2. Nothing guards it, so I can take it with Rxb2.", "Unguarded piece", Habit.CHECK_THE_SQUARE)
+        explain(
+            "3r2k1/5ppp/8/3N4/8/8/4BPPP/3R2K1 w - - 0 1",
+            played = "Bd3 Rxd5 Bxh7+ Kxh7 Rxd5", at = -10, best = "Bf3 Kf8 g3 Rb8 Nc7 Rb2", bestAt = 640,
+        ).reads(
+            "Your bishop now blocks the guard of your knight on d5. Nothing guards it, so I can take it with Rxd5. " +
+                "Bf3 would let you recapture: if I play Rxd5, you could play Rxd5.",
+            "Unguarded piece", Habit.KEEP_GUARDS_CONNECTED,
+        )
+    }
+
+    @Test
+    fun aCaptureThatWasTooExpensiveNamesTheTrade() {
+        explain(
+            "rnbqk1nr/p1ppppbp/1p4p1/8/7P/5R2/PPPPPPP1/RNBQKBN1 w Qkq - 0 4",
+            played = "Rxf7 Kxf7 e4 Ke8 d4 c5 h5", at = -553, best = "d4 Nf6 g3 O-O Bg2 d5", bestAt = -116,
+        ).reads("The pawn you took on f7 was guarded. I recapture with Kxf7 and win a rook for a pawn.", "Bad trade", Habit.COUNT_THE_TRADE)
+    }
+
+    @Test
+    fun anOpponentsTacticIsNamedShownAndExplained() {
+        val fork = explain(
+            "r2q1k2/pp3r2/2pp4/7Q/1P3P1b/6N1/PB5P/1R2KB1R b K - 0 20",
+            played = "Rxf4 Qh6+ Ke8 Qxf4 Bg5 Qe4+ Qe7", at = -1006, best = "Qe7+ Kd1 Rh7 Qf5+ Rf7 Qg6", bestAt = -817,
+        )
+        fork.reads(
+            "You took a pawn, but that lets me play Qh6+: my queen attacks your king and your rook on f4 at once. " +
+                "That wins me a rook for a pawn. Moving your rook to f4 made this possible.",
+            "Fork", Habit.EXPECT_THE_REPLY,
+        )
+        assertEquals(
+            setOf("h5" to SquareRole.ATTACKER, "h6" to SquareRole.THREAT, "f8" to SquareRole.TARGET, "f4" to SquareRole.TARGET),
+            fork.event.marks.map { it.square.name to it.role }.toSet(),
+        )
+
+        explain(
+            "rnbqkr2/1p4pp/2p1p2n/p2pP1b1/3P1NP1/1BP2Q2/PP3P1K/RNB2R2 w q - 5 17",
+            played = "Kg3 Bxf4+ Bxf4 g5 Rh1 Rxf4 Nd2 Rxf3+ Nxf3", at = -402, best = "Qg3 b6 Bc2 Bh4 Qh3 Ra7", bestAt = 61,
+        ).reads(
+            "That lets me play Bxf4+ Bxf4 and then g5: your bishop on f4 is pinned to your queen by my rook on f8 and can’t get away. " +
+                "That wins me a knight. I was already threatening this.",
+            "Pin", Habit.READ_THE_THREAT,
+        )
+        explain(
+            "r3kb1r/pp4pp/2P2p1n/8/Q7/P2q1N2/3P1PPP/Bb2KB1R b kq - 2 14",
+            played = "Bc2 cxb7+ Bxa4 bxa8=Q+ Kf7 Bxd3", at = -232, best = "Qe4+ Qxe4+ Bxe4 cxb7 Bxb7 Bb5+", bestAt = 638,
+        ).reads(
+            "That lets me play cxb7+: moving the pawn uncovers a check from my queen on a4, and your rook on a8 falls next. That wins me a rook and a pawn.",
+            "Discovered attack", Habit.EXPECT_THE_REPLY,
+        )
+        explain(
+            "3k4/2p2p2/B7/7p/3P4/1p1P1P2/2b4P/4K3 w - - 0 34",
+            played = "Bc4 b2 Ba2 b1=Q+ Bxb1 Bxb1 Kf2 Ke7", at = -581, best = "Kd2 h4 f4 Kd7 Bb7 c6", bestAt = -3,
+        ).reads(
+            "That lets me play b2 Ba2 and then b1=Q+: my pawn gets through and becomes a queen.", "Promotion", Habit.EXPECT_THE_REPLY,
+        )
+    }
+
+    @Test
+    fun aPieceThatStepsIntoATrapHasNowhereToGo() {
+        explain(
+            "r1b1kbr1/ppp1qNpp/5n2/n2Pp3/2B5/3P4/PPP2PPP/RNBQK2R w KQq - 1 8",
+            played = "Bg5 Nxc4 dxc4 Qxf7 Qe2 Bf5 Nc3", at = -438, best = "Ng5 Nxc4 dxc4 h6 Nf3 Bg4", bestAt = 133,
+        ).reads(
+            "That lets me play Nxc4: your knight on f7 is attacked and has no safe square. That wins me a bishop. " +
+                "Your bishop now stands on g5, a square your knight needed. Ng5 would have moved your knight out of danger.",
+            "Trapped piece", Habit.KEEP_AN_ESCAPE,
+        )
+        // The bishop on a5 is lost from b4 on, even though the capture comes later.
+        explain(
+            "rn1qk1n1/p5p1/1pp2pNr/b2p3p/3P1Qb1/2PBP3/PP1B1PPP/R3K1NR b KQq - 3 11",
+            played = "Qd7 h3 Be6 b4 Bf7 Qg3 c5 bxa5 Nc6 Bc2 c4 Nh4", at = -748, best = "b5 Qg3 Bc7 f4 Qd7 Ne2", bestAt = -219,
+        ).reads(
+            "That lets me play h3 Be6 and then b4: your bishop on a5 is attacked and has no safe square. That wins me a bishop. " +
+                "I was already threatening this.",
+            "Trapped piece", Habit.READ_THE_THREAT,
+        )
+    }
+
+    @Test
+    fun aMateNamesWhatAllowedItAndWhatStoppedIt() {
+        explain(
+            "3r2k1/2p2ppp/2N1pn2/3b4/3P4/8/r2N1PPP/1RR3K1 b - - 1 23",
+            played = "Rd6 Rb8+ Rd8 Rxd8+ Ne8 Rxe8#", at = null, mateIn = -3, best = "Bxc6 Nc4 Be4 Rb3 h5 f3", bestAt = 712,
+        ).reads(
+            "That allows a forced checkmate in 3: Rb8+ Rd8 Rxd8+ Ne8 Rxe8#. Your king is shut in on the back rank by its own pieces. " +
+                "Your rook was guarding b8 until it moved. Bxc6 would have kept b8 guarded.",
+            "Back-rank mate", Habit.ASK_WHAT_IT_GUARDS,
+        )
+        explain(
+            "3r2k1/5ppp/8/R7/8/8/P4PPP/6K1 w - - 0 1",
+            played = "a3 Rd1#", at = null, mateIn = -1, best = "h3 Rd1+ Kh2 Rd2 Ra7 h6", bestAt = 150,
+        ).reads(
+            "That allows checkmate: Rd1#. Your king is shut in on the back rank by its own pieces. " +
+                "I was already threatening this. h3 would have given your king a way out.",
+            "Back-rank mate", Habit.READ_THE_THREAT,
+        )
+    }
+
+    @Test
+    fun aMateThatNothingStopsIsNotBlamedOnTheMove() {
+        val told = explain(
+            "8/4Qk1p/4pPp1/8/2P5/5P2/2P3PP/2N3K1 b - - 2 31",
+            played = "Kg8 Qg7#", at = null, mateIn = -1, best = "Kg8 Qg7#", bestAt = null, bestMateIn = -1,
+        )
+        assertEquals("I have checkmate next with Qg7#. No move here would have prevented a checkmate.", told.event.brief)
+        assertNull(told.event.habit)
+    }
+
+    @Test
+    fun aMissedChanceSaysHowItWouldHaveWorked() {
+        explain(
+            "r2qk2r/ppp1bppp/2np1n2/8/4N1b1/4PQ2/PPP2PPP/R1B1KBNR w KQkq - 2 8",
+            played = "Qf4 h5 Nxf6+ Bxf6 Nf3 Qe7", at = -86, best = "Nxf6+ Bxf6 Qxg4 d5 Bd3 Ne5 Qd1", bestAt = 745,
+        ).reads(
+            "You had Nxf6+: that takes the knight guarding my bishop on g4, which falls next. That wins you a bishop.",
+            "Removing the guard", Habit.LOOK_AT_FORCING_MOVES,
+        )
+        val mate = explain(
+            "4k3/1p2P2N/p3R1p1/1p3p2/2q4P/P7/6P1/7K w - - 2 33",
+            played = "Rxg6 Qxh4+ Kg1 Qxh7 Rf6 Kxe7", at = -868, best = "Nf6+ Kf7 e8=Q+ Kg7 Qe7+ Kh6 Qf8#", bestAt = null, bestMateIn = 4,
+        )
+        mate.reads("You had checkmate in 4: Nf6+ Kf7 e8=Q+ Kg7 Qe7+ Kh6 Qf8#.", "Checkmate", Habit.FOLLOW_THE_KING)
+        assertTrue(mate.event.expanded.single().startsWith("You took a pawn, but that lets me play Qxh4+: my queen attacks"), "${mate.event.expanded}")
+    }
+
+    @Test
+    fun aForgottenRecaptureNamesThePieceThatWasThere() {
+        val told = explain(
+            "2rqk2r/3n1ppp/4b3/8/pPb1QB2/P1Np1P2/6PP/RN1K1B1R w k - 0 24",
+            played = "O-O Qxd3 Qf6 Qd2 h6 Be2", at = -456, best = "Rxc4 Be3 Rc8 Ne4 O-O Nbd2", bestAt = 847, opponentPlayed = "Qxc4",
+        )
+        assertEquals("You could have recaptured: Rxc4 takes my queen on c4.", told.event.brief)
+        assertNull(told.event.title, "taking back has no name of its own")
+
+        // The knight that takes back uncovers the rook in the corner.
+        explain(
+            "r1bqr1k1/pp2ppbp/6p1/2nb2N1/8/1PNQP1P1/P4PBP/R4RK1 w - - 0 16",
+            played = "Ne6 Qxd8 Rxd8 Rac1", at = 37, best = "Qxd5 Nxd5 Bxa1 Rxa1 Rb8 b4", bestAt = 413, opponentPlayed = "Qxd5",
+        ).reads(
+            "You could have recaptured with Qxd5: my knight on c3 can recapture, but then it stops shielding my rook on a1 from your bishop on g7. " +
+                "That wins you a rook for a bishop.",
+            "Deflection", Habit.LOOK_AT_FORCING_MOVES,
+        )
+    }
+
+    @Test
+    fun aMistakeThatLosesNothingSaysWhatTheReplyAchieves() {
+        fun reply(fen: String, played: String, at: Int, best: String, bestAt: Int, effect: ReplyEffect, text: String, habit: Habit) {
+            val told = explain(fen, played = played, at = at, best = best, bestAt = bestAt)
+            assertEquals(effect, told.claims.filterIsInstance<Claim.StrongReply>().single().reply.effect)
+            assertTrue(told.event.brief.startsWith("$text ${best.substringBefore(' ')} was "), told.event.brief)
+            assertEquals(habit, told.event.habit)
+        }
+        reply(
+            "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/4P3/5N2/PPPP1PPP/RNB1KB1R w KQkq - 4 4",
+            "Qf5 d5 Qg5 h6 Qe3 dxe4", -823, "Qh4 Be7 Nc3 d6 Bc4 Be6", -167, ReplyEffect.GAINS_TIME,
+            "I could answer d5. That attacks the queen you just moved, so you have to spend another move on it.", Habit.CHECK_THE_SQUARE,
+        )
+        reply(
+            "4r1k1/pp3pp1/2p4p/4r3/PP2P3/3PK3/5PPP/R6R b - - 3 22",
+            "b6 Rac1 R5e6 Rc4 f5 f3", -457, "f5 f3 fxe4 fxe4 Ra8 Rhc1", -280, ReplyEffect.THREATENS,
+            "I could answer Rac1, which threatens to win your pawn on c6. Your pawn was guarding it until it moved.", Habit.ASK_WHAT_IT_GUARDS,
+        )
+        reply(
+            "rnbqkb1r/ppp4p/5pp1/5p2/1P6/P4Q2/2PN1PPP/3RKBNR b Kkq - 1 9",
+            "Qd4 Bb5+ Kf7 Ne2 Qe5 O-O", -104, "a5 Nc4 Qe7+ Be2 axb4 Nh3", 131, ReplyEffect.STOPS_CASTLING,
+            "I could answer Bb5+. After Kf7 your king can no longer castle.", Habit.SETTLE_THE_KING,
+        )
+        reply(
+            "r1bqkbnr/pppp1p1p/2n3p1/1B2p3/4P3/5Q2/PPPP1PPP/RNB1K1NR b KQkq - 1 4",
+            "Nf6 Bxc6 bxc6 Qc3 Nxe4 Qxe5+", 50, "Nd4 Qd3 c6 Ba4 d5 Nf3", 174, ReplyEffect.DOUBLES_PAWNS,
+            "I could trade my bishop for your knight with Bxc6. After bxc6 you have doubled pawns on the c-file, which can’t guard each other.",
+            Habit.EXPECT_THE_REPLY,
+        )
+        reply(
+            "r2qk2r/p4ppp/4p3/2n5/5P2/2N3P1/P6P/RN1QK2R b KQkq - 0 16",
+            "O-O Qxd8 Rfxd8 O-O Rac8 Na3", -396, "Qb6 Qe2 O-O Nd1 Rad8 Nbc3", -18, ReplyEffect.TRADES_WHEN_AHEAD,
+            "I could trade queens with Qxd8. I am ahead in material, so every trade helps me.", Habit.KEEP_PIECES_WHEN_BEHIND,
+        )
+        // The knight on f3 kept the queen off h4, and the pawn on g2 kept the pawn off f3.
+        reply(
+            "rnbqk1nr/pppp1ppp/8/2b5/4Pp2/5N2/PPPP2PP/RNBQKB1R w KQkq - 0 4",
+            "Ne5 Qh4+ g3 fxg3 Qg4 g2+", -673, "d4 Bb6 Bxf4 Nf6 e5 Nd5", 136, ReplyEffect.PLAIN,
+            "I could answer Qh4+, and you would have to deal with the check first. Your knight was guarding h4 until it moved.", Habit.ASK_WHAT_IT_GUARDS,
+        )
+        reply(
+            "rn2k1nr/ppp3bp/3p4/5bp1/5p2/1PN5/PBPPN1PP/R3KB1R w KQkq - 2 10",
+            "g3 f3 Nc1 Nc6 Nd3 O-O-O", -290, "O-O-O Kd7 h4 h6 Nd5 Rh7", 22, ReplyEffect.GAINS_TIME,
+            "I could answer f3. That attacks your knight on e2, so you have to spend your next move on it. Your pawn was guarding f3 until it moved.",
+            Habit.ASK_WHAT_IT_GUARDS,
+        )
+    }
+
+    @Test
+    fun anOpeningOrPawnMistakeNamesThePrinciple() {
+        val home = explain(
+            "rnbqkbnr/pp3ppp/2p5/4p3/Q2pP3/2PP4/PP3PPP/RNB1KBNR w KQkq - 0 5",
+            played = "Qc4 c5 Nf3 Nc6 Be2 Nf6", at = -96, best = "Nf3 dxc3 Nxe5 Qe7 f4 cxb2", bestAt = 86,
+        )
+        assertTrue(
+            home.event.brief.startsWith("Both your knights and both your bishops are still at home, and this move doesn’t bring one out. Nf3 was "),
+            home.event.brief,
+        )
+        assertEquals(Habit.BRING_PIECES_OUT, home.event.habit)
+
+        val doubled = explain(
+            "rn1qk1nr/ppp2ppp/4p3/3p1b2/3P4/bQP5/PP2PPPP/R1B1KBNR w KQkq - 0 5",
+            played = "bxa3 Nd7 Bf4 Ngf6 e3 O-O", at = -94, best = "Qxa3 Nd7 Bf4 Ngf6 e3 c5", bestAt = 30,
+        )
+        val claim = doubled.claims.filterIsInstance<Claim.PrincipleMissed>().single()
+        assertEquals(Principle.DOUBLES_OWN_PAWNS, claim.principle)
+        assertEquals(listOf("a2", "a3"), claim.pieces.map { it.first.name }.sorted())
+        assertTrue(doubled.event.brief.startsWith("This leaves you with doubled pawns on the a-file, which can’t guard each other. Qxa3 was "), doubled.event.brief)
+    }
+
+    @Test
+    fun aLossThatTheBetterMoveSuffersTooIsNotHeldAgainstTheMove() {
+        // Black loses the pawn on b5 in both lines. The better one picks up a pawn first.
+        val told = explain(
+            "r2q4/p1k1r3/2pp1n2/1p2p2b/1PP1PbP1/N2P1P2/P6P/R2QK1NR b KQ g3 0 23",
+            played = "Bg6 cxb5 cxb5 Nxb5+ Kb8 Ne2", at = 278, best = "Nxg4 fxg4 Rf7 h4 Qg8 cxb5 Bxg4 Ne2", bestAt = 422,
+        )
+        assertTrue(told.claims.none { it is Claim.ExposesPiece || it is Claim.AllowsTactic }, "${told.claims}")
+    }
+
+    @Test
+    fun aGoodMoveIsPraisedForItsIdeaButATradeIsNot() {
+        val trap = explain(
+            "rnb3nr/ppppkpp1/7p/2P3N1/7P/3B2P1/PPP5/RNB2RK1 w - - 2 13",
+            played = "Nxf7 Nc6 Nxh8 Ne5 Re1 d6", at = 970, best = "Nxf7 Nc6 Nxh8 Ne5 Re1 d6", bestAt = 970,
+        )
+        assertEquals("My rook on h8 is attacked and has no safe square. That wins you a rook and a pawn.", trap.event.brief)
+        assertEquals("Trapped piece", trap.event.title)
+        assertNull(trap.event.habit)
+
+        // White has just taken a knight on c6: taking back is routine.
+        val trade = explain(
+            "6k1/ppp1rppp/2nb1q2/3p4/B2P4/5NPb/PPPN1P1P/R2Q2K1 w - - 0 14",
+            played = "bxc6 c4 c5 cxd5 cxd4 Qb3", at = 121, best = "bxc6 c4 c5 cxd5 cxd4 Qb3", bestAt = 121, opponentPlayed = "Bxc6", quiet = true,
+        )
+        assertTrue(trade.claims.none { it is Claim.WinsMaterial })
+    }
+
+    @Test
+    fun aClaimWithAChangedReasonIsRejected() {
+        val told = explain(
+            "r1b1kbr1/ppp1qNpp/5n2/n2Pp3/2B5/3P4/PPP2PPP/RNBQK2R w KQq - 1 8",
+            played = "Bg5 Nxc4 dxc4 Qxf7 Qe2 Bf5 Nc3", at = -438, best = "Ng5 Nxc4 dxc4 h6 Nf3 Bg4", bestAt = 133,
+        )
+        val claim = told.claims.filterIsInstance<Claim.AllowsTactic>().single()
+        val reason = claim.reason
+        assertTrue(ClaimVerifier.verify(claim, told.game))
+        listOf(
+            reason.copy(tactic = reason.tactic.copy(motif = Motif.FORK)),
+            reason.copy(tactic = reason.tactic.copy(won = listOf(PieceType.QUEEN))),
+            reason.copy(tactic = reason.tactic.copy(targets = listOf(Square.parse("g5")))),
+            reason.copy(cause = Cause(CauseKind.LEFT_GUARD, PieceType.BISHOP, Square.parse("f7"))),
+            reason.copy(cause = null),
+            reason.copy(remedy = reason.remedy!!.copy(square = Square.parse("c1"))),
+            reason.copy(played = Move.parseUci("f7g5")),
+            reason.copy(taken = PieceType.PAWN),
+        ).forEach { assertFalse(ClaimVerifier.verify(claim.copy(reason = it), told.game), "$it") }
+        assertFalse(ClaimVerifier.verify(claim.copy(continuation = claim.continuation.copy(moves = claim.continuation.moves.dropLast(1))), told.game))
+    }
+
+    @Test
+    fun aReplyWithAChangedEffectIsRejected() {
+        val told = explain(
+            "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/4P3/5N2/PPPP1PPP/RNB1KB1R w KQkq - 4 4",
+            played = "Qf5 d5 Qg5 h6 Qe3 dxe4", at = -823, best = "Qh4 Be7 Nc3 d6 Bc4 Be6", bestAt = -167,
+        )
+        val claim = told.claims.filterIsInstance<Claim.StrongReply>().single()
+        assertTrue(ClaimVerifier.verify(claim, told.game))
+        assertFalse(ClaimVerifier.verify(claim.copy(reply = claim.reply.copy(effect = ReplyEffect.THREATENS)), told.game))
+        assertFalse(ClaimVerifier.verify(claim.copy(reply = claim.reply.copy(square = Square.parse("h1"))), told.game))
+        assertFalse(ClaimVerifier.verify(claim.copy(cause = null), told.game))
+        assertFalse(ClaimVerifier.verify(claim.copy(takesBack = true), told.game))
+    }
+
+    @Test
+    fun feedbackSavedBeforeThereWereReasonsStillOpens() {
+        val told = explain(
+            "4r1k1/5p1p/p2Bp1p1/3b4/2p5/5P1Q/r1P3PP/1R1R2K1 w - - 0 26",
+            played = "Rb2 Rxb2 Be5 Rb5 Qh6 f6 Bxf6", at = 857, best = "Qh6 f6 Be7 e5 Bxf6 Kf7", bestAt = 1626,
+        )
+        val exposed = told.claims.filterIsInstance<Claim.ExposesPiece>().single()
+        val old = told.event.copy(claims = listOf(exposed.copy(reason = null)), habit = null)
+        val json = Json { classDiscriminator = "type" }
+        val saved = json.encodeToString(TeachingEvent.serializer(), old)
+        assertFalse("habit" in saved || "reason" in saved, saved)
+
+        val restored = json.decodeFromString(TeachingEvent.serializer(), saved)
+        assertEquals(old, restored)
+        assertNull(restored.title)
+        assertNull(restored.nextTime)
+        assertEquals("That move left your rook on b2 undefended. I can take it with Rxb2.", ch.lkmc.chessandcocoa.coach.render.Renderer.render(exposed.copy(reason = null)))
+    }
+
+    /** What was said about one move, with the claims behind it. */
+    private class Told(val game: Game, val claims: List<Claim>, private val selected: TeachingEvent?) {
+        val event: TeachingEvent get() = assertNotNull(selected, "nothing was said")
+
+        fun reads(brief: String, title: String, habit: Habit) {
+            assertEquals(brief, event.brief)
+            assertEquals(title, event.title)
+            assertEquals(habit, event.habit)
+        }
+    }
+
+    @Test
+    fun aDecidedGameNeedsSomethingConcreteToTalkAbout() {
+        // A queen and a rook up, "castling was stronger" teaches nothing.
+        val fen = "1Qn4r/3pkpp1/B3p2p/4P3/8/2P5/PP3P1P/R3K2R w KQ - 1 21"
+        explain(fen, "Bxc8 Rd8 Qd6+ Ke8", 1440, "O-O-O Nb6 Qxh8 g5", 1526, quiet = true)
+        // The same remark is worth making while the game is open.
+        assertNotNull(explain(fen, "Bxc8 Rd8 Qd6+ Ke8", 100, "O-O-O Nb6 Qxh8 g5", 186).event)
+        // In a lost game a mate in seven is out of sight, but the pawn left behind is not.
+        val lost = "3r2k1/1p3pp1/p4n1p/2p4P/P5P1/1P3P2/2r5/5RK1 w - - 0 24"
+        val told = explain(lost, "g5 Rdd2 Re1 Nxh5 Re8+ Kh7 Re2 Rxe2", null, "Re1 g5 hxg6 Kg7 f4 Rdd2", -953, mateIn = -7)
+        assertEquals(
+            "Your pawn was guarding your pawn on h5 until it moved. Nothing guards it, so I can take it with Nxh5. Re1 would let you recapture: if I play Nxh5, you could play gxh5.",
+            told.event.brief,
+        )
+        assertTrue(told.claims.none { it is Claim.AllowsForcedMate })
+    }
+
+    private fun explain(
+        fen: String,
+        played: String,
+        at: Int?,
+        best: String,
+        bestAt: Int?,
+        mateIn: Int = 0,
+        bestMateIn: Int = 0,
+        opponentPlayed: String? = null,
+        quiet: Boolean = false,
+    ): Told = runBlocking {
+        val start = Game.new(fen)
+        val parent = opponentPlayed?.let { start.play(start.move(it)) } ?: start
+        fun score(cp: Int?, mate: Int) = cp?.let(Score::Centipawns) ?: Score.Mate(mate)
+        val move = parent.move(played.substringBefore(' '))
+        val searcher = Searcher(ScriptedAnalyst(parent, line(parent, played), score(at, mateIn), line(parent, best), score(bestAt, bestMateIn)))
+        val assessment = MoveAssessor(searcher, AnalystBudgets()).assess(parent, move, null, null, planWindowCp = 50, assisted = false)
+        val game = parent.play(move)
+        val built = ClaimBuilder.forHumanMove(parent, assessment, null, null, emptyList())
+        val claims = ClaimVerifier.verified(built, game)
+        assertEquals(built, claims, "every claim holds on the board")
+        val event = TeachingPolicy.select(claims, ExperiencePreferences(), "e", game.ply, 1)
+        if (quiet) assertNull(event)
+        Told(game, claims, event)
+    }
+
+    private fun line(game: Game, sans: String): List<Move> {
+        var position = game.current
+        return sans.split(' ').map { san -> position.parseSan(san).also { position = position.play(it) } }
+    }
+
+    /** One line for the played move and one for the best, and nothing to add to either. */
+    private class ScriptedAnalyst(
+        private val parent: Game,
+        private val played: List<Move>,
+        private val playedScore: Score,
+        private val best: List<Move>,
+        private val bestScore: Score,
+    ) : Analyst {
+        override val searchCount = 0
+        override val nodeCount = 0L
+
+        override suspend fun analyze(request: AnalysisRequest): AnalysisResult {
+            val (line, score) = when {
+                request.moves.size != parent.ply -> emptyList<Move>() to null
+                request.searchMoves.isEmpty() -> best to bestScore
+                else -> played to playedScore
+            }
+            val pv = line.map { it.uci }
+            val candidates = listOfNotNull(score).map { CandidateLine(1, pv.first(), it, ScoreBound.EXACT, depth = 16, nodes = 1, pv = pv) }
+            return AnalysisResult(request, "Scripted lines", candidates, pv.firstOrNull(), complete = true, nodes = 1)
+        }
+    }
+}
