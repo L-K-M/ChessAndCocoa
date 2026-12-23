@@ -107,12 +107,20 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         )
     }
 
-    /** The played move's line, from the shared root search or a restricted one at the same budget. */
+    /**
+     * The played move's line, from the shared root search or a restricted one
+     * at the same budget. The lines of the root search share its nodes, which
+     * is enough to call a move good. A listed move that looks weak gets a
+     * search of its own first, like any move that is not listed.
+     */
     private suspend fun playedLine(parent: Game, root: GameSearch, move: Move): PlayedLine {
         val side = parent.current.sideToMove
-        root.lineFor(move)?.let { return PlayedLine(root.score(it, side), it.pv.map(Move::parseUci), separate = false) }
+        val bestScore = root.bestScore(side) ?: Score.Centipawns(0)
+        val listed = root.lineFor(move)?.let { PlayedLine(root.score(it, side), it.pv.map(Move::parseUci), separate = false) }
+        if (listed != null && categorize(bestScore, listed.score) <= QualityCategory.GOOD) return listed
+
         val restricted = searcher.search(parent, budgets.assessNodes, searchMoves = listOf(move))
-        val line = restricted.result.best ?: return PlayedLine(root.bestScore(side) ?: Score.Centipawns(0), listOf(move), separate = true)
+        val line = restricted.result.best ?: return listed ?: PlayedLine(bestScore, listOf(move), separate = true)
         return PlayedLine(restricted.score(line, side), line.pv.map(Move::parseUci), separate = true)
     }
 

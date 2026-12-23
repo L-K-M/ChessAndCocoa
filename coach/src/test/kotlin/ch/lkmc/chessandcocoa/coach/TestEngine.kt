@@ -59,10 +59,17 @@ class ScriptedAnalyst(private vararg val lines: ScriptedLine) : Analyst {
             it.game.initialFen == request.initialFen && it.game.uciMoves() == request.moves &&
                 (request.searchMoves.isEmpty() || it.moves.first().uci in request.searchMoves)
         }
-        val pv = known?.moves.orEmpty().map { it.uci }
-        val candidates = listOfNotNull(known).map { CandidateLine(1, pv.first(), it.score, ScoreBound.EXACT, depth = 16, nodes = 1, pv = pv) }
-        return AnalysisResult(request, "Scripted lines", candidates, pv.firstOrNull(), complete = true, nodes = 1)
+        return request.answered(listOfNotNull(known))
     }
+}
+
+/** The result that lists these lines, the best one first. */
+fun AnalysisRequest.answered(lines: List<ScriptedLine>): AnalysisResult {
+    val candidates = lines.mapIndexed { index, line ->
+        val pv = line.moves.map { it.uci }
+        CandidateLine(index + 1, pv.first(), line.score, ScoreBound.EXACT, depth = 16, nodes = 1, pv = pv)
+    }
+    return AnalysisResult(this, "Scripted lines", candidates, candidates.firstOrNull()?.move, complete = true, nodes = 1)
 }
 
 /** Plays SAN moves from the start position. */

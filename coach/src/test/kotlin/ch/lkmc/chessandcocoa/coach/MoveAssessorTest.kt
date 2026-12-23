@@ -3,7 +3,10 @@ package ch.lkmc.chessandcocoa.coach
 
 import ch.lkmc.chessandcocoa.chess.Game
 import ch.lkmc.chessandcocoa.chess.PieceType
+import ch.lkmc.chessandcocoa.coach.analysis.Analyst
 import ch.lkmc.chessandcocoa.coach.analysis.AnalystBudgets
+import ch.lkmc.chessandcocoa.coach.analysis.Searcher
+import ch.lkmc.chessandcocoa.coach.assess.Confidence
 import ch.lkmc.chessandcocoa.coach.assess.MoveAssessor
 import ch.lkmc.chessandcocoa.coach.assess.QualityCategory
 import ch.lkmc.chessandcocoa.coach.decide.Difficulty
@@ -13,6 +16,7 @@ import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
 import ch.lkmc.chessandcocoa.coach.render.Renderer
 import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.TeachingPolicy
+import ch.lkmc.chessandcocoa.engine.AnalysisRequest
 import ch.lkmc.chessandcocoa.engine.Score
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -78,6 +82,40 @@ class MoveAssessorTest {
         assertEquals(text, event.brief)
         assertEquals(exposed.continuation, event.evidence)
         assertEquals(defense, event.alternative)
+    }
+
+    @Test
+    fun aMoveIsOnlyCalledWeakAfterASearchOfItsOwn() {
+        // The lines of one search share its nodes, so a listed move is seen less deeply than the best one.
+        val parent = Game.new("8/2k5/2p1r1p1/2K1P3/8/1P1R3P/8/8 w - - 3 51")
+        val best = parent.scripted("Re3 g5 b4 Kc8 Kb6 Kd8", Score.Centipawns(266))
+        fun quality(listed: Int, alone: Int) = runBlocking {
+            val analyst = object : Analyst {
+                override var searchCount = 0
+                override val nodeCount = 0L
+
+                override suspend fun analyze(request: AnalysisRequest) = request.answered(
+                    if (request.searchMoves.isEmpty()) listOf(best, parent.scripted("Kd4 Kd7 Rf3 Re8 Rf7+ Re7", Score.Centipawns(listed)))
+                    else listOf(parent.scripted("Kd4 Re8 Rf3 Kd7 Rf7+ Re7", Score.Centipawns(alone))),
+                ).also { searchCount++ }
+            }
+            val assessment = MoveAssessor(Searcher(analyst), AnalystBudgets())
+                .assess(parent, best.game.move("Kd4"), prior = null, priorPlan = null, planWindowCp = Difficulty.STEADY.planWindowCp, assisted = false)
+            assessment.quality to assessment.searches
+        }
+
+        val (cleared) = quality(listed = 120, alone = 275)
+        assertEquals(QualityCategory.BEST, cleared.category)
+        assertEquals(Confidence.REDUCED, cleared.confidence)
+
+        val (confirmed) = quality(listed = 120, alone = 90)
+        assertEquals(QualityCategory.MISTAKE, confirmed.category)
+        assertEquals(176, confirmed.lossCp)
+
+        // A move that is good enough already needs no second look.
+        val (good, searches) = quality(listed = 250, alone = 90)
+        assertEquals(QualityCategory.GOOD, good.category)
+        assertEquals(1, searches)
     }
 
     private companion object {
