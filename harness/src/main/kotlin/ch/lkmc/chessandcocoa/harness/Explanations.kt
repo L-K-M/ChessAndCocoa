@@ -32,8 +32,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * How often feedback on a real player's move says what it wins, loses or
- * allows, rather than only naming a stronger one. Reads one game prefix per line in SAN; the
- * last move is the one assessed, as the app would assess it.
+ * allows, rather than only naming a stronger one. Reads one game prefix per
+ * line in SAN; the last move is the one assessed, as the app would assess it.
+ * The puzzles that [motifs] reads work too. Their first move is the mistake.
  *
  * Usage: harness explain --positions FILE [--cache FILE] [--transcript FILE] [--workers N]
  */
@@ -94,17 +95,26 @@ private fun depth(claim: Claim): Depth = when (claim) {
 
 private suspend fun feedback(searcher: Searcher, line: String): Feedback {
     val coach = Coach(searcher)
-    val sans = line.split(' ')
-    val before = sans.dropLast(1).fold(Game.new()) { game, san -> game.play(game.current.parsePgn(san)) }
-    val move = before.current.parsePgn(sans.last())
-    val record = coach.newGame("explain", before.current.sideToMove, Difficulty.STEADY, seed = 1, nowMillis = 0)
+    val (before, move) = parse(line)
+    val record = coach.newGame("explain", before.current.sideToMove, Difficulty.STEADY, seed = 1, nowMillis = 0, before.initialFen)
         .copy(moves = before.moves)
     val step = coach.playHumanMove(record, move, ExperiencePreferences(), nowMillis = 0)
     val quality = step.record.assessments.last().quality
     val nodes = AnalystBudgets().assessNodes
     val played = searcher.search(before, nodes, searchMoves = listOf(move))
     val best = searcher.search(before, nodes, multiPv = minOf(AnalystBudgets().assessMultiPv, before.current.legalMoves().size))
-    return Feedback(before, sans.last(), quality.category, step.event, listOf(readable(played), readable(best)))
+    return Feedback(before, before.current.san(move), quality.category, step.event, listOf(readable(played), readable(best)))
+}
+
+/** The game up to the move to explain, and that move. */
+private fun parse(line: String): Pair<Game, Move> {
+    if ('\t' in line) {
+        val (_, fen, moves) = line.split('\t')
+        return Game.new(fen) to Move.parseUci(moves.substringBefore(' '))
+    }
+    val sans = line.split(' ')
+    val before = sans.dropLast(1).fold(Game.new()) { game, san -> game.play(game.current.parsePgn(san)) }
+    return before to before.current.parsePgn(sans.last())
 }
 
 private fun readable(search: GameSearch): String {

@@ -19,6 +19,7 @@ private val THEMES = mapOf(
     Motif.DISCOVERED_ATTACK to setOf("discoveredAttack", "doubleCheck"),
     Motif.REMOVED_GUARD to setOf("capturingDefender"),
     Motif.OVERLOADED_GUARD to setOf("deflection", "attraction"),
+    Motif.DEFLECTION to setOf("deflection", "attraction"),
     Motif.TRAPPED_PIECE to setOf("trappedPiece"),
     Motif.PROMOTION to setOf("promotion", "advancedPawn"),
 )
