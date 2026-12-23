@@ -5,8 +5,10 @@
 - Explain why a move was weaker: what it lost, allowed or missed, what let
   that happen, and what the better move does about it. Notes name the idea,
   such as a fork or an unguarded piece, and end with a habit for the next
-  game. In a game that is already decided, the coach only speaks up when
-  something concrete was lost or missed.
+  game. Every reason is checked on the board, and a threat only counts as
+  an old one when it worked before the move as well. In a game that is
+  already decided, the coach only speaks up when something concrete was
+  lost or missed.
 - Offer the comparison with the coach's move inside the note about it.
 - Keep every save on Android. One could be lost without an error when it
   happened while the app was looking for a game to continue.
