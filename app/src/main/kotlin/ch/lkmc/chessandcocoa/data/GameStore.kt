@@ -11,6 +11,9 @@ import java.io.File
  * document each, so a resumed game never rebuilds an intention from the
  * board (concept Section 14.3). Writes are atomic: a crash leaves either the
  * old or the new file, never half of one.
+ *
+ * One call at a time: [AtomicFile] does no locking of its own, and opening a
+ * file to read it discards a write to that file still in progress.
  */
 class GameStore(private val directory: File) {
 
@@ -18,6 +21,7 @@ class GameStore(private val directory: File) {
         directory.mkdirs()
     }
 
+    @Synchronized
     fun save(record: GameRecord) {
         val file = AtomicFile(fileFor(record.gameId))
         val stream = file.startWrite()
@@ -31,6 +35,7 @@ class GameStore(private val directory: File) {
     }
 
     /** The game, or null when it is missing or unreadable (an unreadable file is never half-trusted). */
+    @Synchronized
     fun load(gameId: String): GameRecord? {
         val file = fileFor(gameId)
         if (!file.exists()) return null
@@ -40,6 +45,7 @@ class GameStore(private val directory: File) {
     }
 
     /** The most recently updated game that is still in progress. */
+    @Synchronized
     fun latestUnfinished(): GameRecord? = directory.listFiles { file -> file.name.endsWith(SUFFIX) }
         .orEmpty()
         .sortedByDescending { it.lastModified() }
@@ -47,6 +53,7 @@ class GameStore(private val directory: File) {
         .mapNotNull { load(it.name.removeSuffix(SUFFIX)) }
         .firstOrNull { it.outcome == null }
 
+    @Synchronized
     fun delete(gameId: String) {
         AtomicFile(fileFor(gameId)).delete()
     }

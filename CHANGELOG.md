@@ -8,6 +8,8 @@
   game. In a game that is already decided, the coach only speaks up when
   something concrete was lost or missed.
 - Offer the comparison with the coach's move inside the note about it.
+- Keep every save on Android. One could be lost without an error when it
+  happened while the app was looking for a game to continue.
 - Redesign the interface: a warm daylight theme and an evening theme
   that follow the system, bundled Fraunces and Atkinson Hyperlegible Next
   fonts, a framed board whose last move slides into place, a calmer
