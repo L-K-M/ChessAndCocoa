@@ -55,7 +55,7 @@ class ScholarFixtureTest {
         assertEquals(listOf("h5f7"), allows.continuation.moves.map { it.uci })
         assertEquals(listOf(Square.parse("c4") to PieceType.BISHOP), allows.supporters)
         assertEquals(
-            "That allows checkmate: Qxf7#. My queen would be protected by my bishop on c4. " +
+            "That still allows checkmate: Qxf7#. My queen would be protected by my bishop on c4. " +
                 "I was already threatening this. g6 would have blocked the line of my queen.",
             Renderer.render(allows),
         )

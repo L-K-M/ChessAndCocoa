@@ -15,9 +15,17 @@ internal class MoveEffect(val before: Position, val move: Move) {
     val piece = after.pieceAt(move.to)!!.type
     val captured = before.capturedPiece(move)?.type
     val checkers = if (after.isCheck()) after.attackers(after.kingSquare(side.opposite), side) else emptyList()
+    /** Where the next move would be checkmate, if nothing is done about it. */
+    val mateThreat by lazy { after.passTurn()?.let(Facts::mateInOneMoves)?.firstOrNull()?.to }
     val newPin by lazy {
         val old = before.pinnedPieces(side.opposite)
         after.pinnedPieces(side.opposite).entries.firstOrNull { (target, pinner) -> old[target] != pinner }
+    }
+
+    /** A piece of the mover's side that was pinned to its king, and may move again. */
+    val unpinned by lazy {
+        val still = after.pinnedPieces(side)
+        before.pinnedPieces(side).keys.firstOrNull { it != move.from && it !in still && after.pieceAt(it) == before.pieceAt(it) }
     }
 
     /** Compare the same piece before and after. A discovered attack can come from a stationary piece. */
@@ -41,12 +49,11 @@ internal class MoveEffect(val before: Position, val move: Move) {
         }
     }
 
+    /** Attacked pieces that the moved piece has come to guard. */
     val guards by lazy {
         after.pieces(side).entries.filter { it.key != move.to && it.value.type != PieceType.KING }
-            .sortedByDescending { it.value.type.value }
-            .firstOrNull { (target, _) ->
-                Facts.effectiveAttackers(after, target, side.opposite).isNotEmpty() && move.to in newSources(target)
-            }?.key
+            .sortedByDescending { it.value.type.value }.map { it.key }
+            .filter { Facts.effectiveAttackers(after, it, side.opposite).isNotEmpty() && move.to in newSources(it) }
     }
 
     val freedBishop by lazy {
@@ -93,7 +100,7 @@ internal class MoveEffect(val before: Position, val move: Move) {
 
     /** Something changes for other pieces, beyond what the move captures and where it lands. */
     val changesMore: Boolean
-        get() = checkers.isNotEmpty() || newPin != null || attacks.isNotEmpty() || guards != null || freedBishop != null ||
+        get() = checkers.isNotEmpty() || newPin != null || attacks.isNotEmpty() || guards.isNotEmpty() || unpinned != null || freedBishop != null ||
             closedBishop != null || center.isNotEmpty() || develops || pushesPassedPawn
 
     private companion object {

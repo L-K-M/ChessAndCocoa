@@ -352,7 +352,7 @@ class ScreensTest {
         compose.waitForIdle()
 
         val record = session.state.value.record!!
-        assertTrue(record.events.any { it.brief.startsWith("That allows checkmate: Qxf7#") })
+        assertTrue(record.events.any { it.brief.startsWith("That still allows checkmate: Qxf7#") })
         compose.onRoot().captureRoboImage(shot("game-over"))
 
         // With no move to make, TalkBack is not offered 64 buttons that do nothing.

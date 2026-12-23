@@ -158,7 +158,15 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         )
     }
 
-    private fun tactics(
+    /** The best line that starts like [tactic] when the player passes instead of moving. Empty when the rules settle whether it was a threat. */
+    private suspend fun earlierThreat(before: Position, played: Move, tactic: Tactic): List<Move> {
+        val strike = Reasons.earlierStrike(before, played, tactic) ?: return emptyList()
+        val passed = Game.new(before.passTurn()!!.fen())
+        val best = searcher.search(passed, budgets.threatNodes, searchMoves = listOf(strike)).result.best ?: return emptyList()
+        return longEnough(passed, best.pv.map(Move::parseUci)).take(Tactics.MAX_PLIES)
+    }
+
+    private suspend fun tactics(
         parent: Game,
         after: Game,
         move: Move,
@@ -172,7 +180,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         val findings = mutableListOf<TacticalFinding>()
 
         if (next.isCheckmate()) return listOf(TacticalFinding.DeliversMate(position.san(move)))
-        fun reason(tactic: Tactic) = Reasons.of(position, move, quality.bestMove, tactic)
+        suspend fun reason(tactic: Tactic) = Reasons.of(position, move, quality.bestMove, tactic, earlierThreat(position, move, tactic))
 
         // Rule-verified: an immediate mate for the opponent.
         Facts.mateInOneMoves(next).firstOrNull()?.let { mate ->
@@ -180,7 +188,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
             val supporters = next.attackers(mate.to, side.opposite).filter { it != mate.from }
             // When every move gets mated, this one is not to blame.
             val unavoidable = ScoreMath.isLosingMate(quality.bestScore)
-            val why = if (unavoidable) null else Tactics.find(next, listOf(mate))?.let(::reason)
+            val why = if (unavoidable) null else Tactics.find(next, listOf(mate))?.let { reason(it) }
             findings += TacticalFinding.AllowsMateInOne(mate, next.san(mate), matingPiece, supporters, why, unavoidable)
         }
 
@@ -190,7 +198,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         if (findings.isEmpty() && decisive && played is Score.Mate && played.moves < 0 && !ScoreMath.isLosingMate(quality.bestScore)) {
             val line = lines.played
             val mate = Tactics.find(next, line.drop(1))?.takeIf { it.isMate }
-            findings += TacticalFinding.AllowsForcedMate(-played.moves, line, sanLine(position, line), mate?.let(::reason))
+            findings += TacticalFinding.AllowsForcedMate(-played.moves, line, sanLine(position, line), mate?.let { reason(it) })
         }
 
         // A loose piece worth the whole loss explains it better than the sequence the loss is part of.
@@ -198,7 +206,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         val exposed = exposedPiece(parent, after, lines, quality)?.takeIf { allowed == null || allowed.isDirect || it.piece.type.value >= allowed.gain }
         if (exposed != null) {
             val given = if (exposed.square == move.to) position.capturedPiece(move)?.type else null
-            findings += exposed.copy(reason = Tactics.find(next, listOf(exposed.capture), given)?.let(::reason))
+            findings += exposed.copy(reason = Tactics.find(next, listOf(exposed.capture), given)?.let { reason(it) })
         } else if (allowed != null) {
             findings += TacticalFinding.AllowsTactic(reason(allowed))
         }
@@ -240,9 +248,11 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
 
         val unavoidable = answering(lines.best, Tactics::find)?.gain ?: 0
         val difference = answering(lines.played, Tactics::balance) - answering(lines.best, Tactics::balance)
+        // The best line may give up material too, for something in return. Then the engine's loss shows that this one costs more.
+        val loss = materialLoss(quality) ?: 0
         fun explains(tactic: Tactic?) = tactic?.takeIf {
-            !it.isMate && maxOf(it.gain - unavoidable, difference) >= PieceType.PAWN.value && accountsFor(quality, it) &&
-                !fallsAnyway(position, lines.best, victimOf(it), move)
+            val costsMore = maxOf(it.gain - unavoidable, difference) >= PieceType.PAWN.value || loss >= it.gain
+            !it.isMate && costsMore && accountsFor(quality, it) && !fallsAnyway(position, lines.best, victimOf(it), move)
         }
         explains(answering(lines.played, Tactics::find))?.let { return it }
 
