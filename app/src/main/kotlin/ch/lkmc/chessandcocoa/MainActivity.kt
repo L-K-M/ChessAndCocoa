@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +45,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(container: AppContainer) {
+internal fun App(container: AppContainer) {
     val session = container.session
     val state by session.state.collectAsStateWithLifecycle()
     val engine by container.engine.status.collectAsStateWithLifecycle()
@@ -55,6 +56,17 @@ private fun App(container: AppContainer) {
     fun go(next: Screen) {
         previous = screen
         screen = next
+    }
+
+    // When the system has ended the app in the background, it restores the screen but not what the screen showed.
+    LaunchedEffect(Unit) {
+        if (session.state.value.record != null) return@LaunchedEffect
+        when (screen) {
+            Screen.GAME -> session.resume(onMissing = { screen = Screen.HOME })
+            Screen.SETTINGS -> previous = Screen.HOME
+            Screen.REVIEW -> screen = Screen.HOME
+            else -> Unit
+        }
     }
 
     BackHandler(enabled = screen != Screen.HOME) {

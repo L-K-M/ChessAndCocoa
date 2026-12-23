@@ -12,6 +12,8 @@
 - Offer the comparison with the coach's move inside the note about it.
 - Keep every save on Android. One could be lost without an error when it
   happened while the app was looking for a game to continue.
+- Return to the game when Android has ended the app in the background.
+  The game and the review used to come back as an empty screen.
 - Redesign the interface: a warm daylight theme and an evening theme
   that follow the system, bundled Fraunces and Atkinson Hyperlegible Next
   fonts, a framed board whose last move slides into place, a calmer
