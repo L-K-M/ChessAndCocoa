@@ -3,9 +3,11 @@ package ch.lkmc.chessandcocoa.coach
 
 import ch.lkmc.chessandcocoa.chess.Game
 import ch.lkmc.chessandcocoa.chess.Move
+import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
 import ch.lkmc.chessandcocoa.coach.render.Renderer
+import ch.lkmc.chessandcocoa.coach.render.benefit
 import ch.lkmc.chessandcocoa.coach.render.effect
 import ch.lkmc.chessandcocoa.coach.render.readBoard
 import ch.lkmc.chessandcocoa.coach.teach.HintLevel
@@ -89,6 +91,19 @@ class PositionTeachingTest {
         val discovery = Game.new("4k3/8/8/8/4N3/8/4Q3/4K3 w - - 0 1")
         assertEquals("gives check with your queen on e2", note(discovery, "e4c5", coach = Side.BLACK))
         assertEquals("gives check", note(Game.new("4k3/8/8/8/8/8/3Q4/4K3 w - - 0 1"), "d2e2", coach = Side.BLACK))
+    }
+
+    @Test
+    fun aLineIsOnlyOpenWhenThePieceGainsByIt() {
+        fun change(fen: String, san: String) = Position.fromFen(fen).let { requireNotNull(ClaimVerifier.effect(it, it.parseSan(san))) }
+        assertEquals("opens a diagonal for your bishop on f1 and covers d5", Renderer.effect(change(Position.START_FEN, "e4"), coach = Side.BLACK))
+        // f4 lets the bishop on e3 go back to f2 and g1, but takes g5 and h6 away from it.
+        val shut = "r1b1k1nr/ppp2ppp/3p2n1/8/3Nq3/2P1B1Q1/P1P1BPPP/R3K2R w KQkq - 2 11"
+        assertEquals("adds control of e5 in the center", Renderer.effect(change(shut, "f4"), coach = Side.BLACK))
+
+        // The bishop on g5 takes the rook back, so the open file is not the point.
+        val trade = "rn1R1rk1/p1p2ppp/1p2p3/4P1B1/2P5/3B1P2/P1K2P1P/b6R b - - 0 15"
+        assertEquals("takes my rook on d8", Renderer.benefit(change(trade, "Rxd8"), coach = Side.WHITE, played = change(trade, "f5")))
     }
 
     @Test

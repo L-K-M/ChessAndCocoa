@@ -398,6 +398,25 @@ class ExplanationTest {
     }
 
     @Test
+    fun aRecaptureIsToldForItselfWhileMoreIsAtStake() {
+        // After Kxh7 White can still take on c6 or d7, so the line has not settled yet.
+        val told = explain(
+            "r1b1r1k1/ppqn1ppp/2nbp3/3pN3/3P1B2/2PB1N1P/PP3PP1/R2Q1RK1 w - - 5 13",
+            played = "Bxh7+ Kxh7 Qd3+ Kg8 Ng5 f5 Qf3 Bxe5", at = -312, best = "Ng5 f5 Qh5 Nf6 Qe2 Re7 Ngf3 Bd7", bestAt = 105,
+        )
+        assertTrue(told.event.brief.startsWith("The pawn you took on h7 was guarded. I recapture with Kxh7 and win a bishop for a pawn."), told.event.brief)
+    }
+
+    @Test
+    fun takingAPawnBesideItsSquareNeedsTheNameOfTheRule() {
+        val told = explain(
+            "5r2/7k/8/5pR1/4p1p1/4P1P1/5P1K/8 w - - 8 56",
+            played = "f4 exf3 Rh5+ Kg6 Rh4 Rc8", at = -542, best = "Rh5+ Kg6 Rh4 Re8 Kg2 Kg5", bestAt = 0,
+        )
+        assertTrue(told.event.brief.startsWith("Your pawn isn’t safe on f4. I can take it en passant with exf3, and nothing can recapture."), told.event.brief)
+    }
+
+    @Test
     fun aPieceThatStepsIntoATrapHasNowhereToGo() {
         explain(
             "r1b1kbr1/ppp1qNpp/5n2/n2Pp3/2B5/3P4/PPP2PPP/RNBQK2R w KQq - 1 8",

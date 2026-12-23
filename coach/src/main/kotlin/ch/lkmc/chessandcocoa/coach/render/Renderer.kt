@@ -155,7 +155,7 @@ object Renderer {
 
     private fun exposes(claim: Claim.ExposesPiece): String {
         val piece = "${name(claim.piece)} on ${claim.square}"
-        val capture = if (claim.undefended) "I can take it with ${claim.captureSan}." else "I can win it with ${claim.captureSan}."
+        val capture = "I can ${if (claim.undefended) "take" else "win"} it ${taking(claim.continuation)}."
         val consequence = claim.reason?.let { exposed(claim, it) } ?: when {
             claim.alreadyExposed -> "Your $piece was already in danger, and this move didn’t save it. $capture"
             claim.undefended -> "That move left your $piece undefended. $capture"

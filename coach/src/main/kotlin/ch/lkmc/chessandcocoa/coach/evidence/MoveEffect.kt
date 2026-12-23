@@ -56,12 +56,13 @@ internal class MoveEffect(val before: Position, val move: Move) {
             .filter { Facts.effectiveAttackers(after, it, side.opposite).isNotEmpty() && move.to in newSources(it) }
     }
 
+    /** A bishop that sees more of the board, not one that gets a way back while its way forward is shut. */
     val freedBishop by lazy {
         before.squaresOf(side, PieceType.BISHOP).firstOrNull { bishop ->
-            bishop != move.from && after.pieceAt(bishop) == before.pieceAt(bishop) &&
-                after.attackedSquares(bishop).any { square ->
-                    square !in before.attackedSquares(bishop) && after.pieceAt(square)?.side != side
-                }
+            val seen = before.attackedSquares(bishop)
+            val now = after.attackedSquares(bishop)
+            bishop != move.from && after.pieceAt(bishop) == before.pieceAt(bishop) && now.size > seen.size &&
+                now.any { square -> square !in seen && after.pieceAt(square)?.side != side }
         }
     }
 

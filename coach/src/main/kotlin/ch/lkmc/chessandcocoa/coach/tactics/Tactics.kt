@@ -353,9 +353,11 @@ object Tactics {
             val first = payoff == 2 && captor in attackers && stood == victim && reply.from != stood
             return if (first) Threat(Motif.CHECK_FIRST, captor, listOf(stood)) else null
         }
-        if (attackers.isNotEmpty() && threatened.pieceAt(stood)?.side == owner) {
+        // A king cannot take a guarded piece.
+        val hunter = attackers.firstOrNull { threatened.pieceAt(it)?.type != PieceType.KING || Facts.defenders(threatened, stood).isEmpty() }
+        if (hunter != null && threatened.pieceAt(stood)?.side == owner) {
             threatened.passTurn()?.let(Facts::mateInOneMoves)?.firstOrNull()?.let { mate ->
-                return Threat(Motif.MATE_THREAT, attackers.first(), listOf(stood), mate.to)
+                return Threat(Motif.MATE_THREAT, hunter, listOf(stood), mate.to)
             }
         }
         return trapped(threatened, stood)

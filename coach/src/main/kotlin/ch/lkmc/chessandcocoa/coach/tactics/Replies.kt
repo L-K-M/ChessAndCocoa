@@ -158,13 +158,16 @@ object Replies {
         ReplyEffect.TRADES_WHEN_AHEAD -> true
     }
 
-    private fun wins(board: Position, target: Square) = board.legalMoves().any { board.capturedSquare(it) == target && board.see(it) > 0 }
+    private fun wins(board: Position, target: Square) = board.legalMoves().any { board.capturedSquare(it) == target && gain(board, it) > 0 }
+
+    /** What [capture] wins at least, whether or not pinned pieces can take part. */
+    private fun gain(board: Position, capture: Move): Int = minOf(board.see(capture), Facts.exchange(board, capture))
 
     /** The most valuable piece that could be won after the reply, and could not before it. */
     private fun threatened(position: Position, replied: Position): Square? {
         val next = replied.passTurn() ?: return null
-        return next.legalMoves().filter { next.isCapture(it) && next.see(it) > 0 }
-            .sortedByDescending(next::see).mapNotNull(next::capturedSquare).firstOrNull { !wins(position, it) }
+        return next.legalMoves().filter { next.isCapture(it) && gain(next, it) > 0 }
+            .sortedByDescending { gain(next, it) }.mapNotNull(next::capturedSquare).firstOrNull { !wins(position, it) }
     }
 
     /** Effects that only show in how the reply is met. */

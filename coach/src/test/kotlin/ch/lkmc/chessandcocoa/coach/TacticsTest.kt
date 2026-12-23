@@ -6,6 +6,8 @@ import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.tactics.Motif
+import ch.lkmc.chessandcocoa.coach.tactics.Replies
+import ch.lkmc.chessandcocoa.coach.tactics.ReplyEffect
 import ch.lkmc.chessandcocoa.coach.tactics.Tactic
 import ch.lkmc.chessandcocoa.coach.tactics.Tactics
 import kotlin.test.Test
@@ -247,6 +249,22 @@ class TacticsTest {
         // With a move of the king in between, there is more to see than a pawn that walks.
         val start = Position.fromFen("8/6K1/8/p4k1P/1pp5/8/PP6/8 b - - 1 39")
         assertNull(Tactics.find(start, line(start, "Kg5 Kf8 c3 Ke8 c2 Kd8 c1=Q Kd7 Kxh5")))
+    }
+
+    @Test
+    fun aKingDoesNotThreatenAGuardedPiece() {
+        // From a1 the king touches the rook on b2, but the queen on h2 guards it.
+        val start = Position.fromFen("2k5/p1p4p/1p6/5p2/3P4/1QP5/PP4rq/1K2R3 w - - 0 28")
+        val found = Tactics.find(start, line(start, "Qd5 Rxb2+ Ka1 Rxa2+ Qxa2 Qxa2+ Kxa2"))
+        assertTrue(found == null || !found.isNamed, "$found")
+    }
+
+    @Test
+    fun aPinnedPawnDoesNotHelpToWinAPiece() {
+        // The rook on g1 holds the pawn on g6, so the queens would only be traded on f5.
+        val start = Position.fromFen("r2q4/1pp3kp/p5p1/3P1B2/5b2/P1N1r3/1PQ5/3K2RR b - - 1 23")
+        val reply = assertNotNull(Replies.read(start, line(start, "Qf6 Ne2")))
+        assertTrue(reply.effect != ReplyEffect.THREATENS, "$reply")
     }
 
     @Test

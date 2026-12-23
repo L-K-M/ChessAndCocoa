@@ -104,7 +104,7 @@ private fun Renderer.change(
     if (develops && played?.develops != true) return "brings the ${name(piece)} off the back rank" + (control?.let { " and covers $it" } ?: "")
     if (control != null) return "adds control of $control in the center"
     closedBishop?.takeIf { it != played?.closedBishop }?.let { return "closes the diagonal of ${unit(it)}" }
-    if (opensFile && !(played?.opensFile == true && played.move.to.file == move.to.file)) return "puts the rook on the open ${move.to.name.first()}-file"
+    if (opensFile && captured == null && !(played?.opensFile == true && played.move.to.file == move.to.file)) return "puts the rook on the open ${move.to.name.first()}-file"
     null
 }
 

@@ -66,6 +66,22 @@ object Facts {
             .sortedByDescending { it.second }
     }
 
+    /**
+     * What [capture] wins when both sides go on taking on its square with
+     * their least valuable piece, as long as that pays. Follows the rules move
+     * by move, so that a pinned piece takes nothing. [Position.see] is faster.
+     */
+    fun exchange(position: Position, capture: Move): Int {
+        val next = position.play(capture)
+        val taken = pieceValue(position.capturedPiece(capture)) + (capture.promotion?.let { it.value - PieceType.PAWN.value } ?: 0)
+        val back = next.legalMoves().filter { next.capturedSquare(it) == capture.to }.minByOrNull { cost(next, it) } ?: return taken
+        return taken - maxOf(0, exchange(next, back))
+    }
+
+    /** The king takes last. */
+    private fun cost(position: Position, capture: Move): Int =
+        position.pieceAt(capture.from)!!.type.let { if (it == PieceType.KING) Int.MAX_VALUE else it.value }
+
     /** Squares adjacent to [side]'s king. */
     fun kingZone(position: Position, side: Side): List<Square> {
         val king = position.kingSquare(side)

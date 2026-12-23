@@ -110,13 +110,19 @@ internal fun Renderer.strongReply(claim: Claim.StrongReply): String {
     return replyEffect(claim, lead, justMoved) + left
 }
 
+/** "with Nxf3", or "en passant with gxf3": taking a pawn beside its square needs the name of the rule. */
+internal fun Renderer.taking(before: Position, capture: Move): String =
+    (if (before.isEnPassant(capture)) "en passant " else "") + "with ${before.san(capture)}"
+
+internal fun Renderer.taking(line: Continuation): String = taking(Position.fromFen(line.startFen), line.moves.first())
+
 /** "take your knight with Bxc6", or "trade knights with Nxc6" when the exchange is even. */
 internal fun Renderer.capture(before: Position, move: Move): String {
     val san = before.san(move)
     val captured = before.capturedPiece(move)?.type
     val capturer = before.pieceAt(move.from)?.type
     return when {
-        before.see(move) != 0 || captured?.value != capturer?.value -> "take your ${name(captured)} with $san"
+        before.see(move) != 0 || captured?.value != capturer?.value -> "take your ${name(captured)} ${taking(before, move)}"
         captured == capturer -> "trade ${name(captured)}s with $san"
         else -> "trade my ${name(capturer)} for your ${name(captured)} with $san"
     }
@@ -182,7 +188,7 @@ internal fun Renderer.allowsTactic(claim: Claim.AllowsTactic): String {
     val outcome = if (evened) " That gets me the ${name(claim.reason.taken)} back." else scene.outcome()
     val threat = when {
         tactic.motif == Motif.COMBINATION -> "$lead me win ${scene.haul()}${scene.unnamed()}"
-        tactic.isDirect && tactic.motif != Motif.PROMOTION -> "$lead me take ${scene.victim()} with ${sans.first()}: ${scene.whyItFalls()}.$outcome"
+        tactic.isDirect && tactic.motif != Motif.PROMOTION -> "$lead me take ${scene.victim()} ${taking(claim.continuation)}: ${scene.whyItFalls()}.$outcome"
         scene.runner != null -> "$lead my pawn on ${scene.runner} promote${scene.run()}"
         else -> "$lead me play ${scene.opening()}: ${scene.mechanism()}.$outcome"
     }
@@ -206,7 +212,7 @@ internal fun Renderer.missedWin(claim: Claim.MissedWin): String {
         else "You could have recaptured with ${scene.opening()}: ${scene.mechanism()}." + scene.outcome()
     }
     if (tactic.motif == Motif.COMBINATION) return "You could have won ${scene.haul()}${scene.unnamed()}"
-    if (tactic.isDirect && tactic.motif != Motif.PROMOTION) return "You could have won ${scene.haul()} with ${claim.san}: ${scene.whyItFalls()}."
+    if (tactic.isDirect && tactic.motif != Motif.PROMOTION) return "You could have won ${scene.haul()} ${taking(claim.continuation)}: ${scene.whyItFalls()}."
     scene.runner?.let { return "Your pawn on $it could have promoted${scene.run()}" }
     return "You had ${scene.opening()}: ${scene.mechanism()}." + scene.outcome()
 }
@@ -222,17 +228,17 @@ internal fun Renderer.checkmateIn(sans: List<String>): String = when {
 internal fun Renderer.exposed(claim: Claim.ExposesPiece, reason: Reason): String {
     val scene = Scene(claim.continuation, reason.tactic, coachStrikes = true)
     val piece = "${name(claim.piece)} on ${claim.square}"
-    val capture = claim.captureSan
+    val taking = taking(claim.continuation)
     val pays = when (reason.tactic.motif) {
-        Motif.CHEAPER_ATTACKER -> "I can take it with $capture, and even if you recapture I win a ${name(claim.piece)} for a ${scene.capturer()}."
-        Motif.OUTNUMBERED -> "I attack it with more pieces than you guard it with, so I win it with $capture."
-        Motif.PINNED_GUARD -> "I can take it with $capture: ${scene.whyItFalls()}."
-        Motif.HANGING -> "Nothing guards it, so I can take it with $capture."
-        else -> "I can take it with $capture, and " + (scene.noWayBack() ?: "the trades on ${claim.square} end in my favor") + "."
+        Motif.CHEAPER_ATTACKER -> "I can take it $taking, and even if you recapture I win a ${name(claim.piece)} for a ${scene.capturer()}."
+        Motif.OUTNUMBERED -> "I attack it with more pieces than you guard it with, so I win it $taking."
+        Motif.PINNED_GUARD -> "I can take it $taking: ${scene.whyItFalls()}."
+        Motif.HANGING -> "Nothing guards it, so I can take it $taking."
+        else -> "I can take it $taking, and " + (scene.noWayBack() ?: "the trades on ${claim.square} end in my favor") + "."
     }
     val mover = name(reason.cause?.mover)
     val lead = when (reason.cause?.kind) {
-        CauseKind.BAD_CAPTURE -> return "The ${name(reason.taken)} you took on ${claim.square} was guarded. I recapture with $capture and win ${scene.haul()}."
+        CauseKind.BAD_CAPTURE -> return "The ${name(reason.taken)} you took on ${claim.square} was guarded. I recapture with ${claim.captureSan} and win ${scene.haul()}."
         CauseKind.WALKED_INTO -> "Your ${name(claim.piece)} isn’t safe on ${claim.square}."
         CauseKind.LEFT_GUARD -> scene.guardLost(reason, "your $piece")
         CauseKind.OPENED_LINE -> "Moving your $mover opened the line to your $piece."
@@ -418,8 +424,15 @@ internal class Scene(line: Continuation, private val tactic: Tactic, private val
             val count = types.count { it == type }
             if (count == 1) "a ${if (type in new) "new " else ""}${Renderer.name(type)}" else "${NUMBERS.getOrElse(count) { "$count" }} ${Renderer.name(type)}s"
         }
-        val won = tactic.won.ifEmpty { return "material" }
+        val won = tactic.won.ifEmpty { return recaptured() ?: "material" }
         return list(won, new) + if (tactic.paid.isEmpty()) "" else " for ${list(tactic.paid)}"
+    }
+
+    /** The line can stop while something else is still to be taken. What a recapture wins is certain all the same. */
+    private fun recaptured(): String? {
+        val taken = start.capturedPiece(tactic.line.first())?.type ?: return null
+        val owed = tactic.owed?.takeIf { tactic.isDirect && it.value < taken.value } ?: return null
+        return "a ${Renderer.name(taken)} for a ${Renderer.name(owed)}"
     }
 
     /** The trapped piece or the king. */
