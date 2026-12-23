@@ -19,6 +19,9 @@ import ch.lkmc.chessandcocoa.coach.teach.Hint
 import ch.lkmc.chessandcocoa.coach.teach.HintLevel
 import ch.lkmc.chessandcocoa.coach.teach.MoveComparison
 import ch.lkmc.chessandcocoa.coach.teach.OpponentIntent
+import ch.lkmc.chessandcocoa.coach.teach.Practice
+import ch.lkmc.chessandcocoa.coach.teach.PracticeCard
+import ch.lkmc.chessandcocoa.coach.teach.PracticeResult
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.data.GameStore
 import ch.lkmc.chessandcocoa.data.PreferencesStore
@@ -37,7 +40,17 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
-enum class Phase { NO_GAME, HUMAN_TURN, HINTING, ASSESSING, OPPONENT_THINKING, GAME_OVER }
+enum class Phase {
+    NO_GAME,
+    HUMAN_TURN,
+    HINTING,
+    ASSESSING,
+    OPPONENT_THINKING,
+
+    /** Practice only: the move has been judged, and nobody replies to it. */
+    JUDGED,
+    GAME_OVER,
+}
 
 enum class SideChoice { WHITE, BLACK, RANDOM }
 
@@ -59,6 +72,8 @@ data class SessionState(
     val preferences: ExperiencePreferences = ExperiencePreferences(),
     /** The game "Continue" would open, or null when there is none. */
     val resumable: GameSummary? = null,
+    /** Set while the board shows positions to try again instead of a game. */
+    val practice: PracticeState? = null,
     val error: SessionError? = null,
 ) {
     val canContinue: Boolean get() = resumable != null
@@ -72,6 +87,26 @@ data class SessionState(
         val line = comparison?.lines?.getOrNull(index)?.line ?: return emptyList()
         return line.frames(orientation, lastMove = null)
     }
+}
+
+/** Where the player is in a round of practice, and how the current try went. */
+data class PracticeState(
+    val cards: List<PracticeCard>,
+    val index: Int,
+    /** The move to improve on, in SAN. */
+    val playedSan: String,
+    /** False for a position tried straight from a review, which may not come back. */
+    val isKept: Boolean,
+    val result: PracticeResult? = null,
+    /** The habit this position teaches, once it has been tried. */
+    val advice: String? = null,
+    val answerShown: Boolean = false,
+) {
+    val card: PracticeCard get() = cards[index]
+    val isLast: Boolean get() = index == cards.lastIndex
+
+    /** The stronger move stays the player's to find until they have found it or asked for it. */
+    val isAnswerOpen: Boolean get() = result == PracticeResult.SOLVED || answerShown
 }
 
 /** One numbered line of the move list; a side that has not moved on that line is null. */
@@ -96,15 +131,19 @@ enum class SessionError { ENGINE_UNAVAILABLE, SAVE_FAILED }
  *
  * ```
  *   UI ──intents──▶ GameSession ──▶ Coach (analysis, plans, teaching)
- *    ▲                   │     └──▶ GameStore / PreferencesStore
+ *    ▲                   │     └──▶ GameStore / PreferencesStore / PracticeBook
  *    └──── state ────────┘
  * ```
+ *
+ * Practice runs in a second session without a [store], see [startPractice]:
+ * trying an old position again never touches the game in progress.
  */
 class GameSession(
     private val coach: Coach,
-    private val store: GameStore,
+    private val store: GameStore?,
     private val preferencesStore: PreferencesStore,
     private val scope: CoroutineScope,
+    private val book: PracticeBook,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val seeds: () -> Long = { Uuid.random().toLongs { high, _ -> high } },
 ) {
@@ -122,7 +161,7 @@ class GameSession(
     private val saveDispatcher = storageDispatcher.limitedParallelism(1)
 
     init {
-        scope.launch(storageDispatcher) {
+        if (store != null) scope.launch(storageDispatcher) {
             val saved = store.latestUnfinished()
             // A game started meanwhile is newer than anything on disk.
             _state.update { it.copy(resumable = if (it.record == null) saved?.let(::summary) else it.resumable) }
@@ -132,6 +171,7 @@ class GameSession(
     /** Starts a game; [startFen] allows curated practice positions (concept Section 15.2). */
     fun newGame(side: SideChoice, difficulty: Difficulty, startFen: String = Position.START_FEN) {
         cancelWork()
+        keepReplacedGame()
         val seed = seeds()
         val humanSide = when (side) {
             SideChoice.WHITE -> Side.WHITE
@@ -142,11 +182,23 @@ class GameSession(
         continueGame(commit(record, events = emptyList(), hint = null))
     }
 
+    /** A game left for a new one ends there for the player, so its mistakes are kept like those of a finished one. */
+    private fun keepReplacedGame() {
+        val state = _state.value
+        if (!state.preferences.keepPractice) return
+        if (state.record == null) {
+            // Queued with the saves, so this still finds the old game and not the new one.
+            scope.launch(saveDispatcher) { store?.latestUnfinished()?.let(book::keep) }
+        } else if (state.record.outcome == null) {
+            book.keep(state.record)
+        }
+    }
+
     /** Resumes the most recent unfinished game, with its recorded plans intact. */
     fun resume(onMissing: () -> Unit = {}) {
         cancelWork()
         work = scope.launch {
-            val saved = withContext(storageDispatcher) { store.latestUnfinished() }
+            val saved = withContext(storageDispatcher) { store?.latestUnfinished() }
             if (saved == null) {
                 _state.update { it.copy(resumable = null) }
                 onMissing()
@@ -164,6 +216,7 @@ class GameSession(
 
         _state.update { it.copy(phase = Phase.ASSESSING, pendingMove = move, lastChoice = null, reading = null, hint = null, opponentIntent = null, board = pendingBoard(record, move)) }
         work = scope.launch {
+            if (current.practice != null) return@launch tryAgain(current.practice, record, move, current.preferences)
             val result = runCatching { coach.playHumanMove(record, move, current.preferences, clock()) }
                 .getOrElse { failure -> return@launch fail(failure) }
             if (!stillCurrent(record)) return@launch
@@ -199,7 +252,67 @@ class GameSession(
 
         // A move still being assessed is not in the record yet: taking it back just drops it.
         val restored = if (current.phase == Phase.ASSESSING) record else coach.takeBack(record, clock())
-        continueGame(commit(restored, events = if (restored === record) current.events else emptyList(), hint = null))
+        val practice = current.practice?.copy(result = null, advice = null, answerShown = false)
+        continueGame(commit(restored, events = if (restored === record) current.events else emptyList(), hint = null, practice))
+    }
+
+    /** The mistake at [ply] of this game as a position to try again, or null when there is none. */
+    fun practiceCard(ply: Int): PracticeCard? = _state.value.record?.let { Practice.card(it, ply, clock()) }
+
+    /** Works through [cards] one position at a time: the player looks for a better move, and nobody replies. */
+    fun startPractice(cards: List<PracticeCard>) {
+        if (cards.isEmpty()) return
+        // Practice is about the explanations, so it gives them however quiet the coach is in a game.
+        val preferences = preferencesStore.load().copy(commentary = CommentaryLevel.DETAILED)
+        _state.update { it.copy(preferences = preferences) }
+        showPosition(cards, index = 0)
+    }
+
+    /** Moves on, whether or not the current position was solved. */
+    fun nextPosition() {
+        val practice = _state.value.practice ?: return
+        if (!practice.isLast) showPosition(practice.cards, practice.index + 1)
+    }
+
+    private fun showPosition(cards: List<PracticeCard>, index: Int) {
+        cancelWork()
+        val card = cards[index]
+        val record = coach.practice(card, Uuid.random().toString(), clock())
+        val practice = PracticeState(
+            cards = cards,
+            index = index,
+            playedSan = record.game.current.san(card.played),
+            isKept = book.cards.value.any(card::isSamePosition),
+        )
+        continueGame(commit(record, events = emptyList(), hint = null, practice))
+    }
+
+    private suspend fun tryAgain(practice: PracticeState, record: GameRecord, move: Move, preferences: ExperiencePreferences) {
+        val step = runCatching { coach.tryAgain(record, practice.card, move, preferences, clock()) }
+            .getOrElse { failure -> return fail(failure) }
+        if (!stillCurrent(record)) return
+
+        // Only the first try shows whether the position was remembered.
+        if (record.abandoned.isEmpty()) {
+            book.answered(practice.card, solvedAlone = step.result == PracticeResult.SOLVED && !step.record.assessments.last().assisted)
+        }
+        commit(step.record, listOfNotNull(step.event), hint = null, practice.copy(result = step.result, advice = step.advice))
+    }
+
+    /** Ends the search for the stronger move and explains it. */
+    fun showAnswer() {
+        val current = _state.value
+        val record = current.record ?: return
+        val practice = current.practice ?: return
+        if (current.phase != Phase.JUDGED || practice.isAnswerOpen) return
+        commit(record, listOfNotNull(coach.answer(record)), hint = null, practice.copy(answerShown = true))
+    }
+
+    /** The current position will not come back. */
+    fun forgetPosition() {
+        val practice = _state.value.practice ?: return
+        book.remove(practice.card)
+        _state.update { it.copy(practice = it.practice?.copy(isKept = false)) }
     }
 
     fun resign() {
@@ -251,6 +364,7 @@ class GameSession(
     fun updatePreferences(preferences: ExperiencePreferences) {
         val previousDisclosure = _state.value.preferences.disclosure
         preferencesStore.save(preferences)
+        if (!preferences.keepPractice) book.clear()
         _state.update {
             it.copy(preferences = preferences, opponentIntent = it.opponentIntent.takeIf { preferences.disclosure == DisclosureSetting.WITH_MOVE })
         }
@@ -296,22 +410,31 @@ class GameSession(
         }
     }
 
-    private fun commit(source: GameRecord, events: List<TeachingEvent>, hint: Hint?): GameRecord {
+    private fun commit(
+        source: GameRecord,
+        events: List<TeachingEvent>,
+        hint: Hint?,
+        practice: PracticeState? = _state.value.practice,
+    ): GameRecord {
         val (record, intent) = if (_state.value.preferences.disclosure == DisclosureSetting.WITH_MOVE) {
             coach.revealOpponentIntent(source, clock())
         } else {
             source to null
         }
         val phase = when {
+            practice?.result != null -> Phase.JUDGED
             record.outcome != null -> Phase.GAME_OVER
             record.isHumanTurn -> Phase.HUMAN_TURN
             else -> Phase.OPPONENT_THINKING
         }
         // Issue the save before publishing the state, so anyone who sees this
         // revision and calls flushSaves also waits for it to reach the disk.
-        lastSave = scope.launch(saveDispatcher) {
-            runCatching { store.save(record) }.onFailure { _state.update { it.copy(error = SessionError.SAVE_FAILED) } }
+        if (store != null) {
+            lastSave = scope.launch(saveDispatcher) {
+                runCatching { store.save(record) }.onFailure { _state.update { it.copy(error = SessionError.SAVE_FAILED) } }
+            }
         }
+        if (phase == Phase.GAME_OVER && _state.value.preferences.keepPractice) book.keep(record)
         _state.update {
             it.copy(
                 phase = phase,
@@ -321,12 +444,16 @@ class GameSession(
                 events = events,
                 moves = moveRows(record),
                 reading = coach.readBoard(record),
-                lastChoice = coach.compareLastMove(record),
+                lastChoice = coach.compareLastMove(record)?.takeIf { choice ->
+                    // In practice the comparison waits for the answer, and a player who found the coach's move needs none.
+                    practice == null || practice.isAnswerOpen && choice.alternative != null
+                },
                 hint = hint?.takeUnless { note ->
                     note.includesPlan && it.preferences.disclosure == DisclosureSetting.REVIEW_ONLY
                 },
                 opponentIntent = intent,
-                resumable = if (record.outcome == null) summary(record) else null,
+                resumable = if (practice == null && record.outcome == null) summary(record) else null,
+                practice = practice,
             )
         }
         return record
@@ -335,6 +462,7 @@ class GameSession(
     /** Waits until every save issued so far is on disk (for leaving the app, and tests). */
     suspend fun flushSaves() {
         lastSave?.join()
+        book.flush()
     }
 
     /** Numbered SAN rows, starting from the game's own first move number and side. */

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -63,6 +65,7 @@ import ch.lkmc.chessandcocoa.coach.evidence.SquareRole
 import ch.lkmc.chessandcocoa.coach.teach.BoardSide
 import ch.lkmc.chessandcocoa.coach.teach.MoveExample
 import ch.lkmc.chessandcocoa.coach.teach.HintLevel
+import ch.lkmc.chessandcocoa.coach.teach.PracticeResult
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.session.EvidenceFrame
 import ch.lkmc.chessandcocoa.session.EvidenceLine
@@ -80,12 +83,12 @@ import ch.lkmc.chessandcocoa.ui.common.IconAction
 import ch.lkmc.chessandcocoa.ui.common.ScreenTopBar
 import ch.lkmc.chessandcocoa.ui.theme.Space
 
-/** Callbacks from the game screen to navigation. */
+/** Callbacks from the game screen to navigation. Practice only ever leads back. */
 data class GameNavigation(
     val onBack: () -> Unit,
-    val onNewGame: () -> Unit,
-    val onReview: () -> Unit,
-    val onSettings: () -> Unit,
+    val onNewGame: () -> Unit = {},
+    val onReview: () -> Unit = {},
+    val onSettings: () -> Unit = {},
 )
 
 /**
@@ -130,12 +133,16 @@ private class Preview(
  *
  * Landscape and wide, near-square windows put the board beside the coaching;
  * the board side setting picks left (the default) or right.
+ *
+ * A session in practice shows here as well, with the positions to try again
+ * in place of the game and with actions of its own.
  */
 @Composable
 fun GameScreen(session: GameSession, navigation: GameNavigation) {
     val state by session.state.collectAsStateWithLifecycle()
     val record = state.record ?: return
     val liveBoard = state.board ?: return
+    val practice = state.practice
 
     // Selection and the tap handler outlive recompositions of individual squares, so they read
     // the live board through rememberUpdatedState instead of capturing a stale snapshot.
@@ -287,10 +294,14 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
         }
     }
 
+    val leavePosition = { if (practice?.isLast == false) session.nextPosition() else navigation.onBack() }
+
     val actions: @Composable () -> Unit = {
         ActionBar(
             mode = when {
                 shown != null -> ActionMode.EVIDENCE
+                state.phase == Phase.JUDGED -> ActionMode.JUDGED
+                practice != null -> ActionMode.PRACTICE
                 state.phase == Phase.GAME_OVER -> ActionMode.GAME_OVER
                 else -> ActionMode.PLAY
             },
@@ -306,24 +317,37 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
                 onNewGame = navigation.onNewGame,
                 onStep = { step = it },
                 onLeaveEvidence = { evidence = null },
+                onShowAnswer = session::showAnswer,
+                onNextPosition = leavePosition,
             ),
         )
     }
 
-    val title = stringResource(R.string.opponent_named, stringResource(difficultyLabel(record.difficulty)))
-    val subtitle = stringResource(R.string.game_you_play, stringResource(sideName(record.humanSide)))
+    val youPlay = stringResource(sideName(record.humanSide))
+    val title = if (practice != null) stringResource(R.string.practice_title) else stringResource(R.string.opponent_named, stringResource(difficultyLabel(record.difficulty)))
+    val subtitle = if (practice != null && practice.cards.size > 1) {
+        stringResource(R.string.practice_progress, practice.index + 1, practice.cards.size, youPlay)
+    } else {
+        stringResource(R.string.game_you_play, youPlay)
+    }
     // Anything chosen from the menu leaves a replay first, so it never lingers over a changed game.
     val menu: @Composable () -> Unit = {
-        GameMenu(
-            state,
-            GameNavigation(
-                onBack = navigation.onBack,
-                onNewGame = { evidence = null; navigation.onNewGame() },
-                onReview = { evidence = null; navigation.onReview() },
-                onSettings = { evidence = null; navigation.onSettings() },
-            ),
-            onResign = { evidence = null; resignAsked = true },
-        )
+        if (practice == null) {
+            GameMenu(
+                state,
+                GameNavigation(
+                    onBack = navigation.onBack,
+                    onNewGame = { evidence = null; navigation.onNewGame() },
+                    onReview = { evidence = null; navigation.onReview() },
+                    onSettings = { evidence = null; navigation.onSettings() },
+                ),
+                onResign = { evidence = null; resignAsked = true },
+            )
+        } else if (practice.isKept) {
+            OverflowMenu { close ->
+                MenuItem(R.drawable.ic_close, R.string.practice_forget) { close(); evidence = null; session.forgetPosition(); leavePosition() }
+            }
+        }
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -334,7 +358,9 @@ fun GameScreen(session: GameSession, navigation: GameNavigation) {
             if (maxWidth > maxHeight || nearSquare) {
                 SideBySideGame(title, subtitle, navigation.onBack, menu, state.preferences.boardSide, boardView, status, panel, actions)
             } else {
-                PortraitGame(title, subtitle, navigation.onBack, menu, boardView, status, panel, actions, state.moves.takeIf { shown == null })
+                // A practice position set up from scratch has no moves before it, and none will follow.
+                val moves = state.moves.takeIf { shown == null && (practice == null || it.isNotEmpty()) }
+                PortraitGame(title, subtitle, navigation.onBack, menu, boardView, status, panel, actions, moves)
             }
         }
     }
@@ -490,7 +516,7 @@ private fun SideBySideGame(
 }
 
 /** What the action bar offers. */
-private enum class ActionMode { PLAY, GAME_OVER, EVIDENCE }
+private enum class ActionMode { PLAY, GAME_OVER, EVIDENCE, PRACTICE, JUDGED }
 
 private class ActionCallbacks(
     val onHint: () -> Unit,
@@ -499,23 +525,27 @@ private class ActionCallbacks(
     val onNewGame: () -> Unit,
     val onStep: (Int) -> Unit,
     val onLeaveEvidence: () -> Unit,
+    val onShowAnswer: () -> Unit,
+    val onNextPosition: () -> Unit,
 )
 
 /**
  * A toolbar of equal segments, icon over label, always one row so the panel
  * above keeps its height. One segment at a time carries the emphasis: Hint
- * while playing, Review once the game is over, Back to game in a replay.
+ * while playing, Review once the game is over, Back to game in a replay, and
+ * after a try in practice whatever helps most: another try or the next position.
  */
 @Composable
 private fun ActionBar(mode: ActionMode, state: SessionState, evidenceStep: Int, evidenceSteps: Int, callbacks: ActionCallbacks) {
     val record = state.record ?: return
     val canTakeBack = record.assessments.isNotEmpty() && state.phase != Phase.ASSESSING
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.s),
+        // Labels wrap at large text sizes; the segments stay equally tall.
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = Space.m, vertical = Space.s),
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         when (mode) {
-            ActionMode.PLAY -> {
+            ActionMode.PLAY, ActionMode.PRACTICE -> {
                 val hintLabel = when {
                     !state.hint?.examples.isNullOrEmpty() -> R.string.action_explore
                     record.hintLevelAt(record.ply) == null -> R.string.action_hint
@@ -523,7 +553,20 @@ private fun ActionBar(mode: ActionMode, state: SessionState, evidenceStep: Int, 
                     else -> R.string.action_moves
                 }
                 ToolbarAction(R.drawable.ic_lightbulb, stringResource(hintLabel), callbacks.onHint, ActionStyle.ACCENT, enabled = state.phase == Phase.HUMAN_TURN)
-                ToolbarAction(R.drawable.ic_undo, stringResource(R.string.action_take_back), callbacks.onTakeBack, enabled = canTakeBack)
+                if (mode == ActionMode.PLAY) {
+                    ToolbarAction(R.drawable.ic_undo, stringResource(R.string.action_take_back), callbacks.onTakeBack, enabled = canTakeBack)
+                } else {
+                    ToolbarAction(R.drawable.ic_arrow_forward, stringResource(R.string.practice_skip), callbacks.onNextPosition)
+                }
+            }
+            ActionMode.JUDGED -> {
+                val practice = state.practice ?: return@Row
+                val solved = practice.result == PracticeResult.SOLVED
+                val (again, onwards) = if (practice.isAnswerOpen) ActionStyle.QUIET to ActionStyle.PRIMARY else ActionStyle.PRIMARY to ActionStyle.QUIET
+                if (!solved) ToolbarAction(R.drawable.ic_undo, stringResource(R.string.practice_again), callbacks.onTakeBack, again)
+                if (!practice.isAnswerOpen) ToolbarAction(R.drawable.ic_visibility, stringResource(R.string.practice_show_answer), callbacks.onShowAnswer)
+                val next = if (practice.isLast) R.string.practice_done else R.string.practice_next
+                ToolbarAction(R.drawable.ic_arrow_forward, stringResource(next), callbacks.onNextPosition, onwards)
             }
             ActionMode.GAME_OVER -> {
                 ToolbarAction(R.drawable.ic_auto_stories, stringResource(R.string.action_review_game), callbacks.onReview, ActionStyle.PRIMARY)
@@ -531,7 +574,8 @@ private fun ActionBar(mode: ActionMode, state: SessionState, evidenceStep: Int, 
                 ToolbarAction(R.drawable.ic_undo, stringResource(R.string.action_take_back), callbacks.onTakeBack, enabled = canTakeBack)
             }
             ActionMode.EVIDENCE -> {
-                ToolbarAction(R.drawable.ic_close, stringResource(R.string.evidence_back_to_game), callbacks.onLeaveEvidence, ActionStyle.PRIMARY)
+                val back = if (state.practice == null) R.string.evidence_back_to_game else R.string.evidence_back_to_position
+                ToolbarAction(R.drawable.ic_close, stringResource(back), callbacks.onLeaveEvidence, ActionStyle.PRIMARY)
                 if (evidenceSteps > 1) {
                     ToolbarAction(R.drawable.ic_chevron_left, stringResource(R.string.evidence_step_back), { callbacks.onStep(evidenceStep - 1) }, enabled = evidenceStep > 0)
                     ToolbarAction(R.drawable.ic_chevron_right, stringResource(R.string.evidence_step_forward), { callbacks.onStep(evidenceStep + 1) }, enabled = evidenceStep < evidenceSteps - 1)
@@ -558,7 +602,7 @@ private fun RowScope.ToolbarAction(icon: Int, label: String, onClick: () -> Unit
         shape = MaterialTheme.shapes.large,
         color = if (enabled) container else colors.surfaceContainerLow,
         contentColor = if (enabled) content else colors.onSurface.copy(alpha = DISABLED_ALPHA),
-        modifier = Modifier.weight(1f).heightIn(min = TOOLBAR_HEIGHT),
+        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = TOOLBAR_HEIGHT),
     ) {
         Column(
             Modifier.padding(horizontal = Space.xs, vertical = Space.s),
@@ -573,17 +617,22 @@ private fun RowScope.ToolbarAction(icon: Int, label: String, onClick: () -> Unit
 
 @Composable
 private fun GameMenu(state: SessionState, navigation: GameNavigation, onResign: () -> Unit) {
+    OverflowMenu { close ->
+        MenuItem(R.drawable.ic_add, R.string.action_new_game) { close(); navigation.onNewGame() }
+        MenuItem(R.drawable.ic_auto_stories, R.string.action_review) { close(); navigation.onReview() }
+        MenuItem(R.drawable.ic_settings, R.string.action_settings) { close(); navigation.onSettings() }
+        if (state.phase != Phase.GAME_OVER) {
+            MenuItem(R.drawable.ic_flag, R.string.action_resign) { close(); onResign() }
+        }
+    }
+}
+
+@Composable
+private fun OverflowMenu(items: @Composable (close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconAction(R.drawable.ic_more_vert, stringResource(R.string.action_more), { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            MenuItem(R.drawable.ic_add, R.string.action_new_game) { open = false; navigation.onNewGame() }
-            MenuItem(R.drawable.ic_auto_stories, R.string.action_review) { open = false; navigation.onReview() }
-            MenuItem(R.drawable.ic_settings, R.string.action_settings) { open = false; navigation.onSettings() }
-            if (state.phase != Phase.GAME_OVER) {
-                MenuItem(R.drawable.ic_flag, R.string.action_resign) { open = false; onResign() }
-            }
-        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { items { open = false } }
     }
 }
 

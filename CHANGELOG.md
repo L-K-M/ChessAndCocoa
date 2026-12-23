@@ -10,6 +10,12 @@
   already decided, the coach only speaks up when something concrete was
   lost or missed.
 - Offer the comparison with the coach's move inside the note about it.
+- Practice your own mistakes. Positions where you went wrong come back a
+  day later, then after longer pauses. The coach says what your new move
+  does about the old problem and keeps the stronger move to itself until
+  you ask. A setting turns this off and deletes the positions.
+- Open the review with one habit to work on, and offer another try at
+  each clear mistake.
 - Keep every save on Android. One could be lost without an error when it
   happened while the app was looking for a game to continue.
 - Return to the game when Android has ended the app in the background.

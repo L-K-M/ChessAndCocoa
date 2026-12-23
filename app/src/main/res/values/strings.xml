@@ -121,6 +121,7 @@
     <string name="evidence_step_back">Previous step</string>
     <string name="evidence_step_forward">Next step</string>
     <string name="evidence_back_to_game">Back to game</string>
+    <string name="evidence_back_to_position">Back to position</string>
     <string name="evidence_line_step">The line · step %1$d of %2$d</string>
     <string name="evidence_live_untouched">Exploring here does not change your game.</string>
     <string name="evidence_your_move">Your move</string>
@@ -128,10 +129,36 @@
     <string name="evidence_recapture_example">If the same capture is tried, you can recapture.</string>
     <string name="evidence_next_move">Next: %1$s from %2$s to %3$s (%4$s)</string>
 
+    <!-- Practice: positions from the player's own games, to try again. -->
+    <string name="practice_title">Practice</string>
+    <string name="practice_progress">Position %1$d of %2$d, you play %3$s</string>
+    <string name="practice_find">Find a better move than %1$s.</string>
+    <string name="practice_solved">That works.</string>
+    <string name="practice_better">Better than %1$s, but there is a stronger move.</string>
+    <string name="practice_repeated">That is the move from your game.</string>
+    <string name="practice_missed">Not yet. There is a stronger move.</string>
+    <string name="practice_answer">The stronger move was %1$s.</string>
+    <string name="practice_remember">Remember:</string>
+    <string name="practice_skip">Skip</string>
+    <string name="practice_again">Try again</string>
+    <string name="practice_show_answer">Show answer</string>
+    <string name="practice_next">Next position</string>
+    <string name="practice_done">Done</string>
+    <string name="practice_forget">Remove from practice</string>
+    <plurals name="practice_due">
+        <item quantity="one">Practice %d position from your games</item>
+        <item quantity="other">Practice %d positions from your games</item>
+    </plurals>
+
     <!-- Review -->
     <string name="review_title">Review</string>
     <string name="review_plans">My plans</string>
+    <string name="review_lesson">What to work on</string>
     <string name="review_moments">Moments to look at</string>
+    <plurals name="review_coming_back">
+        <item quantity="one">%d position from this game comes back for practice tomorrow.</item>
+        <item quantity="other">%d positions from this game come back for practice tomorrow.</item>
+    </plurals>
     <string name="review_concessions">Easier moves I chose on purpose</string>
     <string name="review_assisted">%1$d of %2$d of your moves were played with help.</string>
     <string name="review_nothing">Nothing stood out in this game.</string>
@@ -174,6 +201,8 @@
     <string name="disclosure_with_move_desc">See my recorded aim as I play, then choose your reply. Your reply counts as assisted.</string>
     <string name="settings_numbers">Show engine numbers</string>
     <string name="settings_numbers_desc">Adds rough pawn values to explanations.</string>
+    <string name="settings_practice">Bring back your mistakes</string>
+    <string name="settings_practice_desc">Positions where you went wrong return for practice after a day, then after longer pauses. Turning this off deletes them.</string>
     <string name="settings_coordinates">Board coordinates</string>
     <string name="settings_contrast">High-contrast board</string>
     <string name="settings_board_side">Board position</string>

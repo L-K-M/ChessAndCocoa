@@ -4,10 +4,8 @@ package ch.lkmc.chessandcocoa.coach
 import ch.lkmc.chessandcocoa.chess.Game
 import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.PieceType
-import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.analysis.AnalystBudgets
-import ch.lkmc.chessandcocoa.coach.analysis.Analyst
 import ch.lkmc.chessandcocoa.coach.analysis.Searcher
 import ch.lkmc.chessandcocoa.coach.assess.MoveAssessor
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
@@ -24,11 +22,7 @@ import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.Habit
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.coach.teach.TeachingPolicy
-import ch.lkmc.chessandcocoa.engine.AnalysisRequest
-import ch.lkmc.chessandcocoa.engine.AnalysisResult
-import ch.lkmc.chessandcocoa.engine.CandidateLine
 import ch.lkmc.chessandcocoa.engine.Score
-import ch.lkmc.chessandcocoa.engine.ScoreBound
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -136,7 +130,10 @@ class ExplanationTest {
             "rr6/2kbqp1p/p7/Bp2p1PP/2P1P3/3B4/8/3QKR2 b - - 0 31",
             played = "Kc6 Rf6+", at = 175, best = "Kb7 Qa1 Rc8 Qb2 Ra7 cxb5", bestAt = 282,
         )
-        assertEquals("I could answer Rf6+, and you would have to deal with the check first. Kb7 was stronger.", reply.event.brief)
+        assertEquals(
+            "I could answer Rf6+, and you would have to deal with the check first. Kb7 was stronger. After it, Rf6 wouldn’t have given check.",
+            reply.event.brief,
+        )
         assertEquals(Habit.EXPECT_THE_REPLY, reply.event.habit)
     }
 
@@ -705,49 +702,55 @@ class ExplanationTest {
 
     @Test
     fun aMistakeThatLosesNothingSaysWhatTheReplyAchieves() {
-        fun reply(fen: String, played: String, at: Int, best: String, bestAt: Int, effect: ReplyEffect, text: String, habit: Habit) {
+        fun reply(fen: String, played: String, at: Int, best: String, bestAt: Int, effect: ReplyEffect, text: String, habit: Habit, answer: String?) {
             val told = explain(fen, played = played, at = at, best = best, bestAt = bestAt)
             assertEquals(effect, told.claims.filterIsInstance<Claim.StrongReply>().single().reply.effect)
             assertTrue(told.event.brief.startsWith("$text ${best.substringBefore(' ')} was "), told.event.brief)
+            assertTrue(told.event.brief.endsWith("stronger." + answer?.let { " After it, $it" }.orEmpty()), told.event.brief)
             assertEquals(habit, told.event.habit)
         }
         reply(
             "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/4P3/5N2/PPPP1PPP/RNB1KB1R w KQkq - 4 4",
             "Qf5 d5 Qg5 h6 Qe3 dxe4", -823, "Qh4 Be7 Nc3 d6 Bc4 Be6", -167, ReplyEffect.GAINS_TIME,
             "I could answer d5. That attacks the queen you just moved, so you have to spend another move on it.", Habit.CHECK_THE_SQUARE,
+            "d5 wouldn’t have attacked your queen.",
         )
         reply(
             "4r1k1/pp3pp1/2p4p/4r3/PP2P3/3PK3/5PPP/R6R b - - 3 22",
             "b6 Rac1 R5e6 Rc4 f5 f3", -457, "f5 f3 fxe4 fxe4 Ra8 Rhc1", -280, ReplyEffect.THREATENS,
             "I could answer Rac1, which threatens to win your pawn on c6. Your pawn was guarding it until it moved.", Habit.ASK_WHAT_IT_GUARDS,
+            "Rac1 wouldn’t have threatened your pawn on c6.",
         )
         reply(
             "rnbqkb1r/ppp4p/5pp1/5p2/1P6/P4Q2/2PN1PPP/3RKBNR b Kkq - 1 9",
             "Qd4 Bb5+ Kf7 Ne2 Qe5 O-O", -104, "a5 Nc4 Qe7+ Be2 axb4 Nh3", 131, ReplyEffect.STOPS_CASTLING,
             "I could answer Bb5+. After Kf7 your king can no longer castle.", Habit.SETTLE_THE_KING,
+            answer = null, // A block on c6 was there after either move.
         )
         reply(
             "r1bqkbnr/pppp1p1p/2n3p1/1B2p3/4P3/5Q2/PPPP1PPP/RNB1K1NR b KQkq - 1 4",
             "Nf6 Bxc6 bxc6 Qc3 Nxe4 Qxe5+", 50, "Nd4 Qd3 c6 Ba4 d5 Nf3", 174, ReplyEffect.DOUBLES_PAWNS,
             "I could trade my bishop for your knight with Bxc6. After bxc6 you have doubled pawns on the c-file, which can’t guard each other.",
-            Habit.EXPECT_THE_REPLY,
+            Habit.EXPECT_THE_REPLY, "I couldn’t have played Bxc6.",
         )
         reply(
             "r2qk2r/p4ppp/4p3/2n5/5P2/2N3P1/P6P/RN1QK2R b KQkq - 0 16",
             "O-O Qxd8 Rfxd8 O-O Rac8 Na3", -396, "Qb6 Qe2 O-O Nd1 Rad8 Nbc3", -18, ReplyEffect.TRADES_WHEN_AHEAD,
             "I could trade queens with Qxd8. I am ahead in material, so every trade helps me.", Habit.KEEP_PIECES_WHEN_BEHIND,
+            "I couldn’t have played Qxd8.",
         )
         // The knight on f3 kept the queen off h4, and the pawn on g2 kept the pawn off f3.
         reply(
             "rnbqk1nr/pppp1ppp/8/2b5/4Pp2/5N2/PPPP2PP/RNBQKB1R w KQkq - 0 4",
             "Ne5 Qh4+ g3 fxg3 Qg4 g2+", -673, "d4 Bb6 Bxf4 Nf6 e5 Nd5", 136, ReplyEffect.PLAIN,
             "I could answer Qh4+, and you would have to deal with the check first. Your knight was guarding h4 until it moved.", Habit.ASK_WHAT_IT_GUARDS,
+            "you could have answered Qh4+ with Nxh4.",
         )
         reply(
             "rn2k1nr/ppp3bp/3p4/5bp1/5p2/1PN5/PBPPN1PP/R3KB1R w KQkq - 2 10",
             "g3 f3 Nc1 Nc6 Nd3 O-O-O", -290, "O-O-O Kd7 h4 h6 Nd5 Rh7", 22, ReplyEffect.GAINS_TIME,
             "I could answer f3. That attacks your knight on e2, so you have to spend your next move on it. Your pawn was guarding f3 until it moved.",
-            Habit.ASK_WHAT_IT_GUARDS,
+            Habit.ASK_WHAT_IT_GUARDS, "you could have answered f3 with gxf3.",
         )
     }
 
@@ -900,8 +903,12 @@ class ExplanationTest {
         val parent = opponentPlayed?.let { start.play(start.move(it)) } ?: start
         fun score(cp: Int?, mate: Int) = cp?.let(Score::Centipawns) ?: Score.Mate(mate)
         val move = parent.move(played.substringBefore(' '))
-        val afterPass = passed?.let { line(parent.current.passTurn()!!, it) }.orEmpty()
-        val searcher = Searcher(ScriptedAnalyst(parent, line(parent.current, played), score(at, mateIn), line(parent.current, best), score(bestAt, bestMateIn), afterPass))
+        val lines = listOfNotNull(
+            parent.scripted(best, score(bestAt, bestMateIn)),
+            parent.scripted(played, score(at, mateIn)),
+            passed?.let { Game.new(parent.current.passTurn()!!.fen()).scripted(it, Score.Centipawns(0)) },
+        )
+        val searcher = Searcher(ScriptedAnalyst(*lines.toTypedArray()))
         val assessment = MoveAssessor(searcher, AnalystBudgets()).assess(parent, move, null, null, planWindowCp = 50, assisted = false)
         val game = parent.play(move)
         val built = ClaimBuilder.forHumanMove(parent, assessment, null, null, emptyList())
@@ -914,35 +921,4 @@ class ExplanationTest {
 
     private fun brief(fen: String, played: String, at: Int?, best: String, bestAt: Int?, mateIn: Int = 0, passed: String? = null): String =
         explain(fen, played, at, best, bestAt, mateIn, passed = passed).event.brief
-
-    private fun line(start: Position, sans: String): List<Move> {
-        var position = start
-        return sans.split(' ').map { san -> position.parseSan(san).also { position = position.play(it) } }
-    }
-
-    /** One line for the played move, one for the best and maybe one for a pass, with nothing to add to any of them. */
-    private class ScriptedAnalyst(
-        private val parent: Game,
-        private val played: List<Move>,
-        private val playedScore: Score,
-        private val best: List<Move>,
-        private val bestScore: Score,
-        private val afterPass: List<Move>,
-    ) : Analyst {
-        override val searchCount = 0
-        override val nodeCount = 0L
-
-        override suspend fun analyze(request: AnalysisRequest): AnalysisResult {
-            val isPassed = Position.fromFen(request.initialFen).sideToMove != parent.positions.first().sideToMove
-            val (line, score) = when {
-                isPassed && request.moves.isEmpty() -> afterPass to Score.Centipawns(0).takeIf { afterPass.isNotEmpty() }
-                isPassed || request.moves.size != parent.ply -> emptyList<Move>() to null
-                request.searchMoves.isEmpty() -> best to bestScore
-                else -> played to playedScore
-            }
-            val pv = line.map { it.uci }
-            val candidates = listOfNotNull(score).map { CandidateLine(1, pv.first(), it, ScoreBound.EXACT, depth = 16, nodes = 1, pv = pv) }
-            return AnalysisResult(request, "Scripted lines", candidates, pv.firstOrNull(), complete = true, nodes = 1)
-        }
-    }
 }

@@ -14,8 +14,8 @@ import kotlinx.coroutines.CompletableDeferred
 
 /**
  * An engine-free analyst for session tests: every legal (or searchmoves)
- * candidate scores 0, in move order. [gate] lets a test hold searches open to
- * reproduce slow analysis and stale results.
+ * candidate scores 0, in move order, unless [lines] says otherwise. [gate]
+ * lets a test hold searches open to reproduce slow analysis and stale results.
  */
 class FakeAnalyst : Analyst {
     @Volatile
@@ -24,6 +24,9 @@ class FakeAnalyst : Analyst {
     /** The next this many searches fail, as an engine that stopped working would. */
     @Volatile
     var failures = 0
+
+    /** What there is to find in a position, by FEN: centipawns for the side to move, and the line. Its other moves are [WEAK]. */
+    var lines: Map<String, Map<String, Int>> = emptyMap()
 
     override var searchCount = 0
         private set
@@ -40,9 +43,18 @@ class FakeAnalyst : Analyst {
         val game = Game.fromMoves(request.initialFen, request.moves.map(Move::parseUci))
         val legal = game.current.legalMoves().map { it.uci }
         val candidates = if (request.searchMoves.isEmpty()) legal else legal.filter { it in request.searchMoves }
-        val lines = candidates.take(request.multiPv).mapIndexed { index, move ->
-            CandidateLine(index + 1, move, Score.Centipawns(0), ScoreBound.EXACT, depth = 1, nodes = 1, pv = listOf(move))
+        val known = lines[game.current.fen()]
+        val scored = candidates.map { move ->
+            val line = known?.entries?.firstOrNull { it.key.startsWith(move) }
+            (line?.key?.split(" ") ?: listOf(move)) to (line?.value ?: if (known == null) 0 else WEAK)
         }
-        return AnalysisResult(request, "fake", lines, lines.firstOrNull()?.move, complete = true, nodes = 1)
+        val found = scored.sortedByDescending { it.second }.take(request.multiPv).mapIndexed { index, (pv, score) ->
+            CandidateLine(index + 1, pv.first(), Score.Centipawns(score), ScoreBound.EXACT, depth = 1, nodes = 1, pv = pv)
+        }
+        return AnalysisResult(request, "fake", found, found.firstOrNull()?.move, complete = true, nodes = 1)
+    }
+
+    private companion object {
+        const val WEAK = -140
     }
 }

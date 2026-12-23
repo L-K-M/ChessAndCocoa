@@ -9,8 +9,10 @@ import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.EpisodeSummary
 import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.game.Coach
+import ch.lkmc.chessandcocoa.coach.teach.PracticeCard
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.data.GameStore
+import ch.lkmc.chessandcocoa.data.PracticeStore
 import ch.lkmc.chessandcocoa.data.PreferencesStore
 import ch.lkmc.chessandcocoa.data.Storage
 import ch.lkmc.chessandcocoa.engine.UciEngine
@@ -54,18 +56,41 @@ class Presentation(val state: SessionState) {
     val hasHint = state.record?.let { it.hintLevelAt(it.ply) != null } ?: false
 }
 
-/** One lifetime for the engine and session. UI intents and observations run on main. */
-class AppleSession(storage: Storage, transport: UciTransport) {
+/** One lifetime for the engine and everything that uses it. */
+class AppleApp(storage: Storage, transport: UciTransport) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val engine = UciEngine(transport)
-    private val session = GameSession(Coach(Searcher(EngineAnalyst(engine))), GameStore(storage), PreferencesStore(storage), scope)
-    val initial get() = Presentation(session.state.value)
+    private val coach = Coach(Searcher(EngineAnalyst(engine)))
+    private val preferences = PreferencesStore(storage)
+    private val book = PracticeBook(PracticeStore(storage), scope)
+    val game = AppleSession(GameSession(coach, GameStore(storage), preferences, scope, book), scope)
 
-    fun start(ready: (Boolean) -> Unit, changed: (Presentation) -> Unit) {
+    /** Positions to try again, apart from the game in progress. */
+    val practice = AppleSession(GameSession(coach, store = null, preferences, scope, book), scope)
+
+    fun start(ready: (Boolean) -> Unit) {
         scope.launch {
             val success = withContext(Dispatchers.Default) { runCatching { engine.start() }.isSuccess }
             ready(success)
         }
+    }
+
+    /** Calls [changed] whenever positions are added, tried or removed. Time makes them due as well, so ask [due] again on return to the app. */
+    fun observePractice(changed: () -> Unit) {
+        scope.launch { book.cards.collect { changed() } }
+    }
+
+    fun due(): List<PracticeCard> = book.due()
+
+    /** How many positions of one game were kept for another day. */
+    fun kept(gameId: String): Int = book.cards.value.count { it.gameId == gameId }
+}
+
+/** The intents and observations of one session, all on main. */
+class AppleSession internal constructor(private val session: GameSession, private val scope: CoroutineScope) {
+    val initial get() = Presentation(session.state.value)
+
+    fun observe(changed: (Presentation) -> Unit) {
         scope.launch { session.state.collect { changed(Presentation(it)) } }
     }
 
@@ -85,6 +110,11 @@ class AppleSession(storage: Storage, transport: UciTransport) {
     fun dismissError() = session.dismissError()
     fun configure(preferences: ExperiencePreferences) = session.updatePreferences(preferences)
     fun review() = session.review()
+    fun practiceCard(ply: Int) = session.practiceCard(ply)
+    fun startPractice(cards: List<PracticeCard>) = session.startPractice(cards)
+    fun nextPosition() = session.nextPosition()
+    fun showAnswer() = session.showAnswer()
+    fun forgetPosition() = session.forgetPosition()
     fun target(episode: EpisodeSummary) = episode.target.name
     fun evidence(event: TeachingEvent, line: EvidenceLine) = session.evidence(event, line).map(::ReplayFrame)
     fun flush(done: () -> Unit) {

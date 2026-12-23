@@ -218,6 +218,28 @@ object Reasons {
         return null
     }
 
+    /** Where the piece stands whose guarding deals with the tactic, when that is what the better move does. */
+    fun guard(before: Position, reason: Reason): Square? {
+        val remedy = reason.remedy?.takeIf { it.kind == RemedyKind.GUARDS || it.kind == RemedyKind.KEEPS_GUARD } ?: return null
+        val defended = before.play(remedy.move)
+        return listOfNotNull(remedy.move.to.takeIf { remedy.guard == null }, reason.played.from).firstOrNull { guards(defended, it, remedy.square) }
+    }
+
+    /**
+     * The line that shows what the better move changes: a guard proves itself
+     * by taking back when the same strike is tried. Anything else shows best
+     * in what the played move allowed.
+     */
+    fun proof(before: Position, reason: Reason): List<Move> {
+        val allowed = listOf(reason.played) + reason.tactic.line
+        val guard = guard(before, reason) ?: return allowed
+        val better = reason.remedy!!.move
+        val strike = reason.tactic.line.first()
+        val struck = before.play(better).takeIf { it.isLegal(strike) }?.play(strike) ?: return allowed
+        val back = struck.legalMoves().firstOrNull { it.from == guard && struck.capturedSquare(it) == strike.to } ?: return allowed
+        return listOf(better, strike, back)
+    }
+
     /** Past a few moves of mating attack, no single relation on the first board is the reason. */
     private fun tooLong(tactic: Tactic) = tactic.isMate && tactic.line.size > MAX_MATE_PLIES
 

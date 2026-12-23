@@ -147,6 +147,8 @@ object ClaimVerifier {
                 Replies.read(game.positions[claim.continuation.fromPly], claim.reply.line) == claim.reply &&
                 claim.cause == Reasons.cause(game.positions[claim.continuation.fromPly - 1], game.moves[claim.continuation.fromPly - 1], claim.reply) &&
                 claim.takesBack == takesBack(claim.continuation, game)
+            is Claim.ImprovesOn -> improves(claim, game)
+            is Claim.MoveQuality -> answersReply(claim, game)
             is Claim.PrincipleMissed -> game.moves.lastOrNull()?.let { played ->
                 val before = game.positions[game.ply - 1]
                 Principles.of(before, played, claim.better) == claim.principle &&
@@ -160,6 +162,23 @@ object ClaimVerifier {
     /** A tactic must be found again on its own line; the name and the pieces in it are not taken on trust. */
     private fun holds(tactic: Tactic?, start: Continuation, game: Game): Boolean =
         tactic == null || Tactics.find(game.positions[start.fromPly], tactic.line, tactic.owed) == tactic
+
+    /** What it says about the earlier move and about [game]'s move has to follow from the same evidence again. */
+    private fun improves(claim: Claim.ImprovesOn, game: Game): Boolean {
+        val ply = claim.continuation.fromPly
+        if (game.moves.getOrNull(ply) != claim.move || claim.move == claim.earlier || !game.positions[ply].isLegal(claim.earlier)) return false
+        val flaw = Flaw(claim.reason, claim.reply, claim.win)
+        return claim == Improvement(game.truncate(ply), claim.move, claim.earlier, flaw).claim(claim.retry)
+    }
+
+    /** The better move really does something about the reply that was strong against [game]'s last move. */
+    private fun answersReply(claim: Claim.MoveQuality, game: Game): Boolean {
+        val reply = claim.reply ?: return true
+        val before = game.positions.getOrNull(game.ply - 1) ?: return false
+        val better = claim.continuation?.moves?.singleOrNull() ?: return false
+        if (claim.played != game.moves.last() || Replies.read(game.current, reply.line) != reply) return false
+        return Replies.isMet(before, claim.played, better, reply)
+    }
 
     /** The first move recaptures what the move before it took. */
     private fun takesBack(line: Continuation, game: Game): Boolean {

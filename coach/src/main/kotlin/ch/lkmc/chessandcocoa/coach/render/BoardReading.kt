@@ -30,9 +30,11 @@ internal fun Renderer.effect(effect: MoveEffect, coach: Side): String = with(eff
  */
 internal fun Renderer.benefit(effect: MoveEffect, coach: Side, played: MoveEffect?): String? = with(effect) {
     if (after.isCheckmate()) return effect(this, coach)
-    // Every legal move gets the king out of check.
+    // Every legal move gets the king out of check, and which square it is blocked on is not the point.
+    fun MoveEffect.blocks() = before.isCheck() && piece != PieceType.KING && captured == null
     val stepsAway = before.isCheck() && piece == PieceType.KING && captured == null
-    val action = action(this, coach)?.takeUnless { stepsAway || it == played?.let { other -> action(other, coach) } }
+    val action = action(this, coach)
+        ?.takeUnless { stepsAway || blocks() && played?.blocks() == true || it == played?.let { other -> action(other, coach) } }
     // Queens and rooks look at the center from anywhere, which decides little.
     val foothold = center.takeIf { checkers.isEmpty() && (piece == PieceType.PAWN || piece == PieceType.KNIGHT || piece == PieceType.BISHOP) }
     val mate = mateThreat?.takeIf { it != played?.mateThreat }?.let { "threatens checkmate on $it" }

@@ -85,6 +85,8 @@ fun SettingsScreen(preferences: ExperiencePreferences, onChange: (ExperiencePref
                         }
                     }
                     GroupDivider()
+                    Toggle(stringResource(R.string.settings_practice), preferences.keepPractice, stringResource(R.string.settings_practice_desc)) { onChange(preferences.copy(keepPractice = it)) }
+                    GroupDivider()
                     Toggle(stringResource(R.string.settings_numbers), preferences.showNumbers, stringResource(R.string.settings_numbers_desc)) { onChange(preferences.copy(showNumbers = it)) }
                 }
 

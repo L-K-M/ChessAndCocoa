@@ -16,14 +16,16 @@ enum SessionTests {
             try? FileManager.default.removeItem(at: url)
         }
         precondition(!files.writeGame(id: "../outside", contents: ""))
-        let session = AppleSession(storage: files, transport: StockfishPipe())
+        let app = AppleApp(storage: files, transport: StockfishPipe())
+        let session = app.game
         var ready = false
         var testingFailure = false
         var current = session.initial
-        session.start { success in
+        app.start { success in
             precondition(success.boolValue)
             ready = true
-        } changed: { snapshot in
+        }
+        session.observe { snapshot in
             precondition(snapshot.state.error == nil || testingFailure)
             current = snapshot
         }
@@ -45,7 +47,7 @@ enum SessionTests {
         let initial = files.readGame(id: current.state.record!.gameId)!
         let prefs = ExperiencePreferences(commentary: .detailed, disclosure: .afterChoice, showNumbers: true,
                                           showCoordinates: false, highContrastBoard: true, boardSide: .right,
-                                          schemaVersion: 1)
+                                          keepPractice: true, schemaVersion: 1)
         session.configure(preferences: prefs)
         precondition(PreferencesStore(storage: files).load() == prefs)
         session.play(uci: "e2e5")
@@ -112,7 +114,44 @@ enum SessionTests {
         precondition(line.last?.board.pieces["e4"] == "p")
         precondition(defense.count == 4 && defense.last?.board.pieces["e4"] == "P")
         precondition(session.initial.state.record == live)
+
+        // The same mistake as a position to try again, in a session that leaves the game alone.
+        let practice = app.practice
+        var tried = practice.initial
+        practice.observe { tried = $0 }
+        precondition(session.practiceCard(ply: 1) == nil)
+        practice.startPractice(cards: [session.practiceCard(ply: 0)!])
+        try await wait { tried.state.phase == .humanTurn }
+        precondition(tried.state.practice?.playedSan == "a3" && tried.state.practice?.isKept == false)
+        practice.play(uci: "h2h3")
+        try await wait { tried.state.phase == .judged }
+        precondition(tried.state.practice?.result == .missed && tried.previousChoice == nil)
+        precondition(tried.state.events.first?.brief.contains("f3") == false)
+        practice.showAnswer()
+        try await wait { tried.state.practice?.answerShown == true }
+        precondition(tried.previousChoice == "f2f3")
+        practice.takeBack()
+        try await wait { tried.state.phase == .humanTurn }
+        practice.play(uci: "f2f3")
+        try await wait { tried.state.phase == .judged }
+        precondition(tried.state.practice?.result == .solved)
+        precondition(tried.state.events.first?.brief == "f3 guards your pawn on e4, so dxe4 no longer works.")
+        precondition(session.initial.state.record == live)
+
+        // The game that ends keeps its mistake for another day, on disk and apart from the games.
+        precondition(app.kept(gameId: live.gameId) == 0)
+        session.resign()
         await withCheckedContinuation { done in session.flush { done.resume() } }
+        precondition(app.kept(gameId: live.gameId) == 1 && app.due().isEmpty)
+        precondition(PracticeStore(storage: files).load().first?.gameId == live.gameId)
+        precondition(!files.savedGames().contains("practice"))
+        session.configure(preferences: prefs.doCopy(
+            commentary: prefs.commentary, disclosure: prefs.disclosure, showNumbers: prefs.showNumbers,
+            showCoordinates: prefs.showCoordinates, highContrastBoard: prefs.highContrastBoard,
+            boardSide: prefs.boardSide, keepPractice: false, schemaVersion: prefs.schemaVersion))
+        await withCheckedContinuation { done in session.flush { done.resume() } }
+        precondition(app.kept(gameId: live.gameId) == 0 && PracticeStore(storage: files).load().isEmpty)
+
         try await loadPosition("6k1/8/8/3p4/8/5P2/4P3/6K1 w - - 0 1")
         precondition(session.captureReplies(origin: "e2")["e4"]?.contains("fxe4") == true)
         await withCheckedContinuation { done in session.flush { done.resume() } }

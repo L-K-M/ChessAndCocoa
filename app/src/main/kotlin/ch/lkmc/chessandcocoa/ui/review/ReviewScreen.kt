@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -31,12 +32,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -60,11 +63,20 @@ import ch.lkmc.chessandcocoa.ui.game.sideName
 import ch.lkmc.chessandcocoa.ui.theme.Space
 
 /** Who played and what comes next, alongside the coach's [GameReview]. */
-data class ReviewContext(val humanSide: Side, val difficulty: Difficulty, val onNewGame: () -> Unit, val onBack: () -> Unit)
+data class ReviewContext(
+    val humanSide: Side,
+    val difficulty: Difficulty,
+    val onNewGame: () -> Unit,
+    val onBack: () -> Unit,
+    /** Practice for the moment at this ply. */
+    val onTryAgain: (Int) -> Unit,
+    /** How many of the game's positions were kept for another day. */
+    val comingBack: Int = 0,
+)
 
 /**
- * A short account of the game (Section 4.1): the result, the moments worth
- * looking at, my plans with intentions fully revealed (Section 4.2), and
+ * A short account of the game (Section 4.1): the result, the one habit to
+ * work on, the moments worth looking at, my plans with intentions fully revealed (Section 4.2), and
  * what to do next.
  */
 @Composable
@@ -82,6 +94,14 @@ fun ReviewScreen(review: GameReview, context: ReviewContext) {
             Column(Modifier.widthIn(max = Space.readingWidth), verticalArrangement = Arrangement.spacedBy(Space.l)) {
                 Result(review, context)
 
+                review.lesson?.let { lesson ->
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        SectionHeader(stringResource(R.string.review_lesson))
+                        Text(lesson.advice, style = MaterialTheme.typography.titleMedium)
+                        Text(lesson.evidence, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
                 if (review.episodes.isEmpty() && review.moments.isEmpty() && review.concessions.isEmpty()) {
                     Text(stringResource(R.string.review_nothing), style = MaterialTheme.typography.bodyLarge)
                 }
@@ -89,7 +109,16 @@ fun ReviewScreen(review: GameReview, context: ReviewContext) {
                 if (review.moments.isNotEmpty()) {
                     Column {
                         SectionHeader(stringResource(R.string.review_moments))
-                        review.moments.forEachIndexed { index, moment -> Moment(moment, last = index == review.moments.lastIndex) }
+                        review.moments.forEachIndexed { index, moment ->
+                            Moment(moment, last = index == review.moments.lastIndex, onTryAgain = { context.onTryAgain(moment.ply) }.takeIf { moment.canTryAgain })
+                        }
+                        if (context.comingBack > 0) {
+                            Text(
+                                pluralStringResource(R.plurals.review_coming_back, context.comingBack, context.comingBack),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
@@ -150,7 +179,7 @@ private fun Result(review: GameReview, context: ReviewContext) {
 
 /** One moment on a quiet timeline: a dot on a rail, the move, what it meant. */
 @Composable
-private fun Moment(moment: ReviewMoment, last: Boolean) {
+private fun Moment(moment: ReviewMoment, last: Boolean, onTryAgain: (() -> Unit)?) {
     Row(Modifier.height(IntrinsicSize.Min)) {
         Box(Modifier.width(RAIL_WIDTH).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
             if (!last) Box(Modifier.padding(top = Space.l).width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
@@ -159,6 +188,12 @@ private fun Moment(moment: ReviewMoment, last: Boolean) {
         Column(Modifier.padding(start = Space.s, bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             MoveHeading(moment.label, moment.title, moment.tone)
             Text(moment.text, style = MaterialTheme.typography.bodyLarge)
+            onTryAgain?.let {
+                TextButton(onClick = it, contentPadding = PaddingValues(end = Space.l), modifier = Modifier.heightIn(min = Space.touchTarget)) {
+                    Icon(painterResource(R.drawable.ic_undo), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Text(stringResource(R.string.practice_again), modifier = Modifier.padding(start = ButtonDefaults.IconSpacing))
+                }
+            }
         }
     }
 }

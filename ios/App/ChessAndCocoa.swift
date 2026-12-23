@@ -3,34 +3,79 @@ import CocoaCore
 import SwiftUI
 
 enum Destination: Hashable {
-    case game, settings, about, review
+    case game, settings, about, review, practice
+}
+
+/// A session and what it last showed: the game in progress, or practice.
+@MainActor @Observable
+final class BoardModel {
+    let session: AppleSession
+    private(set) var snapshot: Presentation
+    var state: SessionState { snapshot.state }
+
+    init(_ session: AppleSession) {
+        self.session = session
+        snapshot = session.initial
+        session.observe { [weak self] update in self?.snapshot = update }
+    }
+
+    /// An intent shows its first effect at once, before the observer hears of it.
+    func refresh() { snapshot = session.initial }
 }
 
 @MainActor @Observable
 final class GameModel {
     enum Engine { case starting, ready, failed }
-    let session: AppleSession
-    private(set) var snapshot: Presentation
+    private let app: AppleApp
+    let game: BoardModel
+    let practice: BoardModel
+    private(set) var due: [PracticeCard] = []
     private(set) var engine = Engine.starting
     var path: [Destination] = []
     var choosingGame = false
     var missingGame = false
-    var state: SessionState { snapshot.state }
+    var session: AppleSession { game.session }
+    var snapshot: Presentation { game.snapshot }
+    var state: SessionState { game.state }
 
     init(files: GameFiles = GameFiles()) {
-        session = AppleSession(storage: files, transport: StockfishPipe())
-        snapshot = session.initial
-        session.start { [weak self] ok in
+        app = AppleApp(storage: files, transport: StockfishPipe())
+        game = BoardModel(app.game)
+        practice = BoardModel(app.practice)
+        app.start { [weak self] ok in
             self?.engine = ok.boolValue ? .ready : .failed
-        } changed: { [weak self] update in
-            self?.snapshot = update
+        }
+        app.observePractice { [weak self] in self?.countDue() }
+    }
+
+    /// Positions come due while the app is away, so this runs again when it is back.
+    func countDue() { due = app.due() }
+
+    func kept(from record: GameRecord) -> Int { Int(app.kept(gameId: record.gameId)) }
+
+    func startPractice(_ cards: [PracticeCard]) {
+        guard engine == .ready, !cards.isEmpty else { return }
+        practice.session.startPractice(cards: cards)
+        practice.refresh()
+        // A second tap while the screen opens finds it there already.
+        if path.last != .practice { path.append(.practice) }
+    }
+
+    /// On to the next position, or back to where the round started.
+    func leavePosition() {
+        if practice.state.practice?.isLast == false {
+            practice.session.nextPosition()
+            practice.refresh()
+        } else if path.last == .practice {
+            // Likewise, it may be gone already.
+            path.removeLast()
         }
     }
 
     func start(_ side: SideChoice, _ difficulty: Difficulty) {
         guard engine == .ready else { return }
         session.doNewGame(side: side, difficulty: difficulty)
-        snapshot = session.initial
+        game.refresh()
         choosingGame = false
         path = [.game]
     }
@@ -67,6 +112,7 @@ struct ChessAndCocoaApp: App {
             RootView(model: model)
                 .onChange(of: phase) { _, phase in
                     if phase == .background { model.flush() }
+                    if phase == .active { model.countDue() }
                 }
         }
     }
@@ -75,6 +121,11 @@ struct ChessAndCocoaApp: App {
 struct RootView: View {
     @Bindable var model: GameModel
 
+    /// The session with something to report.
+    private var failing: BoardModel? {
+        [model.game, model.practice].first { $0.state.error != nil }
+    }
+
     var body: some View {
         NavigationStack(path: $model.path) {
             Home(model: model)
@@ -82,10 +133,15 @@ struct RootView: View {
                     switch route {
                     case .game:
                         if let record = model.state.record, let board = model.snapshot.live {
-                            GameScreen(model: model, record: record, board: board)
+                            GameScreen(model: model, play: model.game, record: record, board: board)
                                 .id(record.gameId)
                         } else {
                             ProgressView("Opening your game…")
+                        }
+                    case .practice:
+                        if let record = model.practice.state.record, let board = model.practice.snapshot.live {
+                            GameScreen(model: model, play: model.practice, record: record, board: board)
+                                .id(record.gameId)
                         }
                     case .settings: SettingsScreen(model: model)
                     case .about: AboutScreen()
@@ -102,13 +158,13 @@ struct RootView: View {
         } message: {
             Text("The save is missing or unreadable. You can start a new game.")
         }
-        .alert(model.state.error == .saveFailed ? "Game not saved" : "Chess engine unavailable",
-               isPresented: Binding(get: { model.state.error != nil }, set: { _ in })) {
-            Button(model.state.phase == .opponentThinking && model.state.error == .engineUnavailable ? "Retry" : "OK") {
-                model.session.dismissError()
+        .alert(failing?.state.error == .saveFailed ? "Game not saved" : "Chess engine unavailable",
+               isPresented: Binding(get: { failing != nil }, set: { _ in })) {
+            Button(failing?.state.phase == .opponentThinking && failing?.state.error == .engineUnavailable ? "Retry" : "OK") {
+                failing?.session.dismissError()
             }
         } message: {
-            if model.state.error == .saveFailed {
+            if failing?.state.error == .saveFailed {
                 Text("Your game is still open. Free up space before leaving the app.")
             } else {
                 Text("I couldn’t check this move. Your last position is safe.")

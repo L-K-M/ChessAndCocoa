@@ -5,16 +5,18 @@ import android.app.Application
 import ch.lkmc.chessandcocoa.coach.analysis.Searcher
 import ch.lkmc.chessandcocoa.coach.game.Coach
 import ch.lkmc.chessandcocoa.data.GameStore
+import ch.lkmc.chessandcocoa.data.PracticeStore
 import ch.lkmc.chessandcocoa.data.PreferencesStore
 import ch.lkmc.chessandcocoa.nativeengine.EngineHost
 import ch.lkmc.chessandcocoa.session.GameSession
+import ch.lkmc.chessandcocoa.session.PracticeBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
 
 /**
- * Composition root. The engine, coach and session live as long as the
+ * Composition root. The engine, coach and sessions live as long as the
  * process: the in-process engine can start only once, and a game keeps
  * thinking across rotations and screen changes.
  */
@@ -34,14 +36,18 @@ class AppContainer(app: Application) {
 
     val engine = EngineHost(scope)
 
-    val session = GameSession(
-        coach = Coach(Searcher(engine.analyst)),
-        store = GameStore(File(app.filesDir, GAMES_DIR)),
-        preferencesStore = PreferencesStore(app),
-        scope = scope,
-    )
+    private val coach = Coach(Searcher(engine.analyst))
+    private val preferences = PreferencesStore(app)
+
+    val book = PracticeBook(PracticeStore(File(app.filesDir, PRACTICE_FILE)), scope)
+
+    val session = GameSession(coach, GameStore(File(app.filesDir, GAMES_DIR)), preferences, scope, book)
+
+    /** Positions to try again, apart from the game in progress. */
+    val practice = GameSession(coach, store = null, preferences, scope, book)
 
     private companion object {
         const val GAMES_DIR = "games"
+        const val PRACTICE_FILE = "practice.json"
     }
 }

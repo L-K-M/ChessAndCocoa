@@ -4,6 +4,8 @@ import SwiftUI
 
 struct GameScreen: View {
     let model: GameModel
+    /// The game itself, or practice with positions to try again.
+    let play: BoardModel
     let record: GameRecord
     let board: BoardViewData
     @State private var selection: String?
@@ -15,7 +17,8 @@ struct GameScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorSchemeContrast) private var systemContrast
 
-    private var state: SessionState { model.state }
+    private var state: SessionState { play.state }
+    private var practice: PracticeState? { state.practice }
     private var prefs: ExperiencePreferences { state.preferences }
     private var playable: Bool { state.phase == .humanTurn && replay == nil }
     private var contrast: Bool { prefs.highContrastBoard || systemContrast == .increased }
@@ -35,8 +38,8 @@ struct GameScreen: View {
 
     private var marks: Marks {
         if let replay { return replay.frame.marks }
-        var result = selection == nil ? model.snapshot.hintMarks : [:]
-        if !hidden && selection == nil { result.merge(model.snapshot.marks, uniquingKeysWith: +) }
+        var result = selection == nil ? play.snapshot.hintMarks : [:]
+        if !hidden && selection == nil { result.merge(play.snapshot.marks, uniquingKeysWith: +) }
         for square in defenders { result[square, default: []].append("DEFENDER") }
         for square in attackers { result[square, default: []].append("ATTACKER") }
         for square in replies.keys { result[square, default: []].append("THREAT") }
@@ -62,7 +65,7 @@ struct GameScreen: View {
                     VStack(spacing: 10) {
                         status
                         gameBoard
-                        if replay == nil { history }
+                        if showsHistory { history }
                         notes
                         actions
                     }.padding(.horizontal, 8)
@@ -72,7 +75,7 @@ struct GameScreen: View {
                 VStack(spacing: 6) {
                     status
                     gameBoard.frame(width: edge, height: edge)
-                    if replay == nil { history }
+                    if showsHistory { history }
                     panel(withStatus: false)
                     actions
                 }.padding(.horizontal, 8).padding(.bottom, 4)
@@ -84,8 +87,9 @@ struct GameScreen: View {
         .onChange(of: record.revision) { clearSelection() }
         .onChange(of: state.phase) {
             clearSelection()
-            if state.phase == .humanTurn || state.phase == .gameOver {
-                let message = state.hint?.text ?? state.events.last?.brief ?? turn
+            if state.phase == .humanTurn || state.phase == .gameOver || state.phase == .judged {
+                let news = state.hint?.text ?? state.events.last?.brief
+                let message = practice?.result == nil ? news ?? turn : [turn, news].compactMap { $0 }.joined(separator: " ")
                 if replay == nil { UIAccessibility.post(notification: .announcement, argument: message) }
             }
         }
@@ -95,7 +99,7 @@ struct GameScreen: View {
         .onChange(of: record.branchId) { replay = nil }
         .alert("Resign this game?", isPresented: $resigning) {
             Button("Keep Playing", role: .cancel) {}
-            Button("Resign", role: .destructive) { model.session.resign() }
+            Button("Resign", role: .destructive) { play.session.resign() }
         } message: {
             Text("You can also take back moves and try something else.")
         }
@@ -107,27 +111,51 @@ struct GameScreen: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             VStack(spacing: 1) {
-                Text("\(record.difficulty.label) opponent").font(.titleFace(18))
-                Text("You play \(record.humanSide.label)").font(.reading(13)).foregroundStyle(Color.muted)
+                if let practice {
+                    Text("Practice").font(.titleFace(18))
+                    if practice.cards.count > 1 {
+                        Text("Position \(practice.index + 1) of \(practice.cards.count), you play \(record.humanSide.label)")
+                            .font(.reading(13)).foregroundStyle(Color.muted)
+                    } else {
+                        Text("You play \(record.humanSide.label)").font(.reading(13)).foregroundStyle(Color.muted)
+                    }
+                } else {
+                    Text("\(record.difficulty.label) opponent").font(.titleFace(18))
+                    Text("You play \(record.humanSide.label)").font(.reading(13)).foregroundStyle(Color.muted)
+                }
             }.dynamicTypeSize(...DynamicTypeSize.xLarge)
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Button("Review", systemImage: "book") { replay = nil; model.path.append(.review) }
-                Button("Settings", systemImage: "gearshape") { replay = nil; model.path.append(.settings) }
-                Button("New Game", systemImage: "plus") { replay = nil; model.choosingGame = true }
-                if record.outcome == nil {
-                    Button("Resign", systemImage: "flag", role: .destructive) { replay = nil; resigning = true }
-                }
-            } label: { Label("More options", systemImage: "ellipsis") }
+            if practice == nil { gameMenu } else if practice?.isKept == true { practiceMenu }
         }
+    }
+
+    private var practiceMenu: some View {
+        Menu {
+            Button("Remove from Practice", systemImage: "xmark") {
+                replay = nil
+                play.session.forgetPosition()
+                model.leavePosition()
+            }
+        } label: { Label("More options", systemImage: "ellipsis") }
+    }
+
+    private var gameMenu: some View {
+        Menu {
+            Button("Review", systemImage: "book") { replay = nil; model.path.append(.review) }
+            Button("Settings", systemImage: "gearshape") { replay = nil; model.path.append(.settings) }
+            Button("New Game", systemImage: "plus") { replay = nil; model.choosingGame = true }
+            if record.outcome == nil {
+                Button("Resign", systemImage: "flag", role: .destructive) { replay = nil; resigning = true }
+            }
+        } label: { Label("More options", systemImage: "ellipsis") }
     }
 
     private var gameBoard: some View {
         ChessBoard(board: replay?.frame.board ?? board, coordinates: prefs.showCoordinates,
                    contrast: contrast, selected: playable ? selection : nil, marks: marks,
-                   arrow: replay == nil && selection == nil ? model.snapshot.suggestion : replay?.next?.board.last,
-                   previousChoice: replay == nil && comparison != nil ? model.snapshot.previousChoice : nil,
+                   arrow: replay == nil && selection == nil ? play.snapshot.suggestion : replay?.next?.board.last,
+                   previousChoice: replay == nil && comparison != nil ? play.snapshot.previousChoice : nil,
                    replay: replay != nil,
                    line: replay?.key ?? record.branchId,
                    ply: replay?.step ?? Int(record.ply) + (state.pendingMove == nil ? 0 : 1),
@@ -149,13 +177,13 @@ struct GameScreen: View {
                 if choices.count > 1 { promotions = choices }
                 else {
                     clearSelection()
-                    model.session.play(uci: move)
+                    play.session.play(uci: move)
                 }
                 return
             }
         }
         selection = selection != square && board.pieces[square] != nil ? square : nil
-        replies = selection.map { model.session.captureReplies(origin: $0) } ?? [:]
+        replies = selection.map { play.session.captureReplies(origin: $0) } ?? [:]
     }
 
     private var promotionSheet: some View {
@@ -164,7 +192,7 @@ struct GameScreen: View {
                 let code = record.humanSide == .white ? move.suffix(1).uppercased() : move.suffix(1).lowercased()
                 Button {
                     clearSelection()
-                    model.session.play(uci: move)
+                    play.session.play(uci: move)
                 } label: {
                     HStack {
                         pieceImage(code, flat: contrast).frame(width: 52, height: 52).accessibilityHidden(true)
@@ -179,12 +207,26 @@ struct GameScreen: View {
     }
 
     private var turn: String {
+        if let practice, state.phase == .judged { return verdict(practice) }
+        if let practice, state.phase == .humanTurn { return String(localized: "Find a better move than \(practice.playedSan).") }
         if let outcome = record.outcome { return "\(outcome.result(for: record.humanSide)) · \(outcome.ending)" }
         switch state.phase {
         case .hinting: return String(localized: "Finding a hint…")
         case .assessing: return String(localized: "Looking at your move…")
         case .opponentThinking: return String(localized: "Thinking about my move…")
         default: return board.check == nil ? String(localized: "Your move") : String(localized: "Your move. You are in check.")
+        }
+    }
+
+    private func verdict(_ practice: PracticeState) -> String {
+        if practice.result == .solved { return String(localized: "That works.") }
+        if practice.answerShown, let choice = state.comparison {
+            return String(localized: "The stronger move was \(choice.choiceSan).")
+        }
+        switch practice.result {
+        case .better: return String(localized: "Better than \(practice.playedSan), but there is a stronger move.")
+        case .repeated: return String(localized: "That is the move from your game.")
+        default: return String(localized: "Not yet. There is a stronger move.")
         }
     }
 
@@ -195,7 +237,9 @@ struct GameScreen: View {
                 .background(Color.leaf, in: .rect(cornerRadius: 12))
         } else {
             HStack {
-                if record.outcome == nil && !playable {
+                if state.phase == .judged {
+                    EmptyView()
+                } else if record.outcome == nil && !playable {
                     ProgressView().controlSize(.small)
                 } else {
                     Circle().fill(record.sideToMove == .white ? Color.white : .black)
@@ -206,6 +250,9 @@ struct GameScreen: View {
             }.padding(.horizontal, 10).padding(.vertical, 5)
         }
     }
+
+    /// A practice position set up from scratch has no moves before it, and none will follow.
+    private var showsHistory: Bool { replay == nil && (practice == nil || !state.moves.isEmpty) }
 
     private var history: some View {
         ScrollViewReader { reader in
@@ -232,7 +279,7 @@ struct GameScreen: View {
             if withStatus { status }
             notes
             if withStatus {
-                if replay == nil {
+                if showsHistory {
                     Text("Moves").foregroundStyle(Color.sage).bold().frame(maxWidth: .infinity, alignment: .leading)
                     history
                 }
@@ -266,7 +313,7 @@ struct GameScreen: View {
     }
 
     private func show(_ event: TeachingEvent, line: EvidenceLine) {
-        let frames = model.session.evidence(event: event, line: line)
+        let frames = play.session.evidence(event: event, line: line)
         guard !frames.isEmpty else { return }
         clearSelection()
         replay = Replay(source: .evidence(event, line), frames: frames)
@@ -275,7 +322,7 @@ struct GameScreen: View {
     private func explore(_ source: ExampleSource, index: Int) {
         let examples = source == .hint ? state.hint?.examples : state.comparison?.lines
         guard let examples, examples.indices.contains(index) else { return }
-        let frames = source == .hint ? model.session.preview(index: Int32(index)) : model.snapshot.compare(index: Int32(index))
+        let frames = source == .hint ? play.session.preview(index: Int32(index)) : play.snapshot.compare(index: Int32(index))
         guard !frames.isEmpty else { return }
         clearSelection()
         replay = Replay(source: .examples(source, examples, index), frames: frames)
@@ -285,32 +332,43 @@ struct GameScreen: View {
         if state.hint?.examples.isEmpty == false { return "Explore Moves" }
         if state.hint?.level == .threat { return "Find an Idea" }
         if state.hint?.level == .idea { return "Suggest Moves" }
-        return model.snapshot.hasHint ? "Another Hint" : "Hint"
+        return play.snapshot.hasHint ? "Another Hint" : "Hint"
     }
 
     @ViewBuilder private var actions: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
         layout {
             if let replay {
-                action("Back to Game", "xmark", .cocoa, .cream) { self.replay = nil }
+                action(practice == nil ? "Back to Game" : "Back to Position", "xmark", .cocoa, .cream) { self.replay = nil }
                 if replay.frames.count > 1 {
                     action("Previous", "chevron.left") { self.replay?.step = max(0, replay.step - 1) }
                         .disabled(replay.step == 0)
                     action("Next", "chevron.right") { self.replay?.step = min(replay.frames.count - 1, replay.step + 1) }
                         .disabled(replay.next == nil)
                 }
+            } else if let practice, state.phase == .judged {
+                let open = practice.isAnswerOpen
+                if practice.result != .solved {
+                    action("Try Again", "arrow.uturn.backward", open ? .surface : .cocoa, open ? .ink : .cream) { play.session.takeBack() }
+                }
+                if !open { action("Show Answer", "eye") { play.session.showAnswer() } }
+                action(practice.isLast ? "Done" : "Next Position", "arrow.right", open ? .cocoa : .surface, open ? .cream : .ink) { model.leavePosition() }
             } else {
-                if record.outcome != nil {
+                if practice == nil && record.outcome != nil {
                     action("Review Game", "book", .cocoa, .cream) { replay = nil; model.path.append(.review) }
                     action("New Game", "plus") { replay = nil; model.choosingGame = true }
                 } else {
                     action(hintTitle, "lightbulb", .honey, .umber) {
                         if state.hint?.examples.isEmpty == false { explore(.hint, index: 0) }
-                        else { model.session.hint() }
+                        else { play.session.hint() }
                     }.disabled(!playable)
                 }
-                action("Take Back", "arrow.uturn.backward") { model.session.takeBack() }
-                    .disabled(record.assessments.isEmpty || state.phase == .assessing)
+                if practice == nil {
+                    action("Take Back", "arrow.uturn.backward") { play.session.takeBack() }
+                        .disabled(record.assessments.isEmpty || state.phase == .assessing)
+                } else {
+                    action("Skip", "arrow.right") { model.leavePosition() }
+                }
             }
         }.padding(.vertical, 4)
     }
@@ -319,7 +377,8 @@ struct GameScreen: View {
                         _ color: Color = .ink, run: @escaping () -> Void) -> some View {
         Button(action: run) {
             VStack(spacing: 3) {
-                Image(systemName: symbol).accessibilityHidden(true)
+                // Symbols differ in height; the buttons beside each other should not.
+                Image(systemName: symbol).frame(height: 22).accessibilityHidden(true)
                 Text(label).font(.reading(14).bold()).multilineTextAlignment(.center)
             }
             .padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 52)

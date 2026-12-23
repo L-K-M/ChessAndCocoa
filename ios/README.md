@@ -3,8 +3,9 @@
 The iPhone and iPad app uses SwiftUI, runs offline and targets iOS 17 or
 later on Apple silicon. The app has one Stockfish 19 engine per process.
 The Android and Apple builds use the same chess rules, UCI client, coach,
-session, evidence replays, budgets and JSON game format. Games live in
-Application Support and settings in UserDefaults. Saves stay on the device.
+session, evidence replays, budgets and JSON game format. Games and
+practice positions live in Application Support and settings in UserDefaults.
+Saves stay on the device.
 
 ## Build
 
@@ -23,8 +24,8 @@ ios/build.sh device CODE_SIGNING_ALLOWED=NO
 The test command runs the production Swift storage and transport, Kotlin/Native
 session and embedded engine on macOS. It exercises legal moves, progressive
 hints, both sides, cancellation, save and resume, evidence and alternatives,
-promotion, takebacks, review, resignation and storage failures. It writes only
-to a disposable test directory and preference suite. Simulator and device
+promotion, takebacks, review, practice, resignation and storage failures. It
+writes only to a disposable test directory and preference suite. Simulator and device
 commands build the full app. An unsigned app cannot run on an iPhone.
 
 For development signing with a paired device, select its identifier from

@@ -162,9 +162,13 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
     /** The best line that starts like [tactic] when the player passes instead of moving. Empty when the rules settle whether it was a threat. */
     private suspend fun earlierThreat(before: Position, played: Move, tactic: Tactic): List<Move> {
         val strike = Reasons.earlierStrike(before, played, tactic) ?: return emptyList()
-        val passed = Game.new(before.passTurn()!!.fen())
-        val best = searcher.search(passed, budgets.threatNodes, searchMoves = listOf(strike)).result.best ?: return emptyList()
-        return longEnough(passed, best.pv.map(Move::parseUci)).take(Tactics.MAX_PLIES)
+        return bestLine(Game.new(before.passTurn()!!.fen()), strike)
+    }
+
+    /** The best line for both sides that starts with [strike], long enough to see what comes of it. */
+    suspend fun bestLine(game: Game, strike: Move): List<Move> {
+        val best = searcher.search(game, budgets.threatNodes, searchMoves = listOf(strike)).result.best ?: return emptyList()
+        return longEnough(game, best.pv.map(Move::parseUci)).take(Tactics.MAX_PLIES)
     }
 
     private suspend fun tactics(

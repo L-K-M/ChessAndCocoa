@@ -3,9 +3,15 @@ package ch.lkmc.chessandcocoa.coach
 
 import ch.lkmc.chessandcocoa.chess.Game
 import ch.lkmc.chessandcocoa.chess.Move
+import ch.lkmc.chessandcocoa.coach.analysis.Analyst
 import ch.lkmc.chessandcocoa.coach.analysis.EngineAnalyst
 import ch.lkmc.chessandcocoa.coach.analysis.Searcher
+import ch.lkmc.chessandcocoa.engine.AnalysisRequest
+import ch.lkmc.chessandcocoa.engine.AnalysisResult
+import ch.lkmc.chessandcocoa.engine.CandidateLine
 import ch.lkmc.chessandcocoa.engine.ProcessUciTransport
+import ch.lkmc.chessandcocoa.engine.Score
+import ch.lkmc.chessandcocoa.engine.ScoreBound
 import ch.lkmc.chessandcocoa.engine.UciEngine
 import org.junit.Assume.assumeTrue
 import java.io.File
@@ -32,6 +38,30 @@ object TestEngine {
         val shared = analyst
         assumeTrue("host Stockfish not built", shared != null)
         return Searcher(shared!!)
+    }
+}
+
+/** What the analyst sees from one position: a line and its score for the side to move. */
+class ScriptedLine(val game: Game, val moves: List<Move>, val score: Score)
+
+fun Game.scripted(sans: String, score: Score): ScriptedLine {
+    var position = current
+    return ScriptedLine(this, sans.split(' ').map { san -> position.parseSan(san).also { position = position.play(it) } }, score)
+}
+
+/** Knows these lines, the best one of each position first, and has nothing to add to any of them. */
+class ScriptedAnalyst(private vararg val lines: ScriptedLine) : Analyst {
+    override val searchCount = 0
+    override val nodeCount = 0L
+
+    override suspend fun analyze(request: AnalysisRequest): AnalysisResult {
+        val known = lines.firstOrNull {
+            it.game.initialFen == request.initialFen && it.game.uciMoves() == request.moves &&
+                (request.searchMoves.isEmpty() || it.moves.first().uci in request.searchMoves)
+        }
+        val pv = known?.moves.orEmpty().map { it.uci }
+        val candidates = listOfNotNull(known).map { CandidateLine(1, pv.first(), it.score, ScoreBound.EXACT, depth = 16, nodes = 1, pv = pv) }
+        return AnalysisResult(request, "Scripted lines", candidates, pv.firstOrNull(), complete = true, nodes = 1)
     }
 }
 

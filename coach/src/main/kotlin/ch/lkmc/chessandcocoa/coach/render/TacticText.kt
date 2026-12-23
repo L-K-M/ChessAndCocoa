@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ch.lkmc.chessandcocoa.coach.render
 
+import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
@@ -34,6 +35,7 @@ internal fun Renderer.motif(claim: Claim): Motif? = when (claim) {
     is Claim.ExposesPiece -> claim.reason?.tactic?.motif
     is Claim.AllowsMate -> claim.reason?.tactic?.motif
     is Claim.AllowsForcedMate -> claim.reason?.tactic?.motif
+    is Claim.ImprovesOn -> claim.win?.motif
     else -> null
 }
 
@@ -77,6 +79,13 @@ internal fun Renderer.advice(habit: Habit): String = when (habit) {
     Habit.KEEP_THE_KING_COVERED -> "Leave the pawns in front of your castled king where they are, unless you have a clear reason to move one."
 }
 
+/** Where one habit would have helped in a game; past a few moves only their number matters. */
+internal fun Renderer.cameUpIn(labels: List<String>): String {
+    val named = labels.take(NAMED_MOVES)
+    val more = labels.size - named.size
+    return "It would have helped with " + (if (more == 0) named else named + "$more more").joinWithAnd { it } + "."
+}
+
 /** What a strong reply does, for a mistake that loses nothing at once. */
 internal fun Renderer.strongReply(claim: Claim.StrongReply): String {
     val line = claim.continuation
@@ -84,13 +93,10 @@ internal fun Renderer.strongReply(claim: Claim.StrongReply): String {
     val square = claim.reply.square
     val san = line.sans.first()
     val captured = before.capturedPiece(line.moves.first())
-    val capturer = before.pieceAt(line.moves.first().from)
-    val lead = when {
-        claim.takesBack -> "I could recapture with $san"
-        captured == null -> "I could answer $san"
-        before.see(line.moves.first()) != 0 || captured.type.value != capturer?.type?.value -> "I could take your ${name(captured.type)} with $san"
-        captured.type == capturer.type -> "I could trade ${name(captured.type)}s with $san"
-        else -> "I could trade my ${name(capturer.type)} for your ${name(captured.type)} with $san"
+    val lead = "I could " + when {
+        claim.takesBack -> "recapture with $san"
+        captured == null -> "answer $san"
+        else -> capture(before, line.moves.first())
     }
     val justMoved = claim.cause?.kind == CauseKind.WALKED_INTO
     val left = claim.cause?.takeIf { it.kind == CauseKind.LEFT_GUARD }?.let { cause ->
@@ -102,6 +108,18 @@ internal fun Renderer.strongReply(claim: Claim.StrongReply): String {
         " Your ${name(cause.mover)} was guarding $guarded until it moved."
     }.orEmpty()
     return replyEffect(claim, lead, justMoved) + left
+}
+
+/** "take your knight with Bxc6", or "trade knights with Nxc6" when the exchange is even. */
+internal fun Renderer.capture(before: Position, move: Move): String {
+    val san = before.san(move)
+    val captured = before.capturedPiece(move)?.type
+    val capturer = before.pieceAt(move.from)?.type
+    return when {
+        before.see(move) != 0 || captured?.value != capturer?.value -> "take your ${name(captured)} with $san"
+        captured == capturer -> "trade ${name(captured)}s with $san"
+        else -> "trade my ${name(capturer)} for your ${name(captured)} with $san"
+    }
 }
 
 /** [lead] with what the reply achieves. */
@@ -272,7 +290,7 @@ private fun Renderer.remedy(reason: Reason, scene: Scene): String? {
  * One tactic replayed for the reader. "My" pieces are always the coach's and
  * "your" pieces the player's; [coachStrikes] says which of them wins here.
  */
-private class Scene(line: Continuation, private val tactic: Tactic, private val coachStrikes: Boolean) {
+internal class Scene(line: Continuation, private val tactic: Tactic, private val coachStrikes: Boolean) {
     private val sans = line.sans
     private val positions = line.moves.runningFold(Position.fromFen(line.startFen)) { position, move -> position.play(move) }
     private val start = positions.first()
@@ -378,6 +396,19 @@ private class Scene(line: Continuation, private val tactic: Tactic, private val 
 
     fun outcome(): String = if (tactic.motif == Motif.PROMOTION) "" else " That wins ${if (coachStrikes) "me" else "you"} ${haul()}."
 
+    /** What the coach got out of it, as the end of "a move which …". */
+    fun cost(): String {
+        val piece = start.capturedPiece(tactic.line.first())
+        return when {
+            tactic.isMate -> "allowed checkmate"
+            tactic.motif == Motif.PROMOTION -> "let my pawn promote"
+            // A single capture has no exchange to add up.
+            tactic.won.isEmpty() && tactic.isDirect && piece != null ->
+                "let me win your ${Renderer.name(piece.type)}" + if (tactic.motif == Motif.CHEAPER_ATTACKER) " for a ${capturer()}" else ""
+            else -> "let me win ${haul()}"
+        }
+    }
+
     /** "a rook for a knight", "two pawns", "a new queen for a pawn". */
     fun haul(): String {
         // Nobody lost the piece that a pawn became.
@@ -447,6 +478,7 @@ private class Scene(line: Continuation, private val tactic: Tactic, private val 
 }
 
 private const val ALL_MINOR_PIECES = 4
+private const val NAMED_MOVES = 3
 
 private fun <T> List<T>.joinWithAnd(text: (T) -> String): String = when (size) {
     0, 1 -> joinToString { text(it) }

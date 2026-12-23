@@ -51,6 +51,8 @@ data class ExperiencePreferences(
     val highContrastBoard: Boolean = false,
     /** Where the board sits beside the coaching, in landscape and wide windows. */
     val boardSide: BoardSide = BoardSide.LEFT,
+    /** Keep positions where the player went wrong, to be tried again on a later day (concept Section 15.3). */
+    val keepPractice: Boolean = true,
     val schemaVersion: Int = SCHEMA_VERSION,
 ) {
     companion object {
@@ -110,7 +112,6 @@ object TeachingPolicy {
         val primary = visible.maxByOrNull { priority(it) } ?: return null
         if (!worthSaying(primary, visible, preferences.commentary)) return null
 
-        val numbers = if (preferences.showNumbers) NumberDetail.SHOWN else NumberDetail.HIDDEN
         val revealed = visible.filterIsInstance<Claim.PlanRevealed>().firstOrNull()
 
         // A plan impact is introduced by the recorded intention it refers to, a weaker move by what it allows.
@@ -119,10 +120,12 @@ object TeachingPolicy {
             is Claim.MoveQuality -> visible.filter { shortcoming(it) > 0 }.maxByOrNull(::shortcoming)
             else -> null
         }
-        val brief = listOfNotNull(
-            lead?.let { Renderer.render(it, numbers) },
-            Renderer.render(primary, numbers),
-        ).joinToString(" ")
+
+        // The better move only answers a reply that the note has brought up.
+        val numbers = if (preferences.showNumbers) NumberDetail.SHOWN else NumberDetail.HIDDEN
+        fun text(claim: Claim) =
+            Renderer.render(if (claim is Claim.MoveQuality && lead !is Claim.StrongReply) claim.copy(reply = null) else claim, numbers)
+        val brief = listOfNotNull(lead, primary).joinToString(" ", transform = ::text)
 
         val secondary = visible
             .filter { it !== primary && it !== lead }
@@ -136,7 +139,7 @@ object TeachingPolicy {
             tone = tone(primary),
             moveLabel = moveLabel,
             brief = brief,
-            expanded = secondary.map { Renderer.render(it, numbers) },
+            expanded = secondary.map(::text),
             marks = (if (primary is Claim.MoveQuality && lead != null) lead.marks else primary.marks + lead?.marks.orEmpty()).distinct(),
             evidence = (if (primary is Claim.MoveQuality) lead?.continuation else null)
                 ?: primary.continuation ?: secondary.firstNotNullOfOrNull { it.continuation },
@@ -168,6 +171,8 @@ object TeachingPolicy {
         is Claim.AllowsTactic -> stakes(claim.reason.tactic.gain)
         is Claim.ExposesPiece -> stakes(claim.piece.value)
         is Claim.MissedWin -> if (claim.mate) 84 else stakes(gain(claim))
+        // What it does about the old mistake comes first, but a win of its own beats a plain comparison.
+        is Claim.ImprovesOn -> if (claim.reason?.remedy != null) 59 else if (claim.win != null) 57 else 41
         is Claim.PlaysTactic -> 58
         is Claim.PlanImpact -> 60
         is Claim.OpponentOversight -> 55
@@ -212,7 +217,9 @@ object TeachingPolicy {
         is Claim.MissedWin -> primary !is Claim.AllowsMate && primary !is Claim.AllowsForcedMate || gain(claim) >= PieceType.KNIGHT.value
         is Claim.PlanImpact -> claim.impacts.any { it != ImpactKind.NO_SUPPORTED_MATERIAL_EFFECT }
         // The tactic already says what it wins.
-        is Claim.WinsMaterial -> primary !is Claim.PlaysTactic
+        is Claim.WinsMaterial -> primary !is Claim.PlaysTactic && (primary as? Claim.ImprovesOn)?.win == null
+        // That a move is better is only news when nothing else is said about it, and a win needs to be told once.
+        is Claim.ImprovesOn -> claim.isExplained && claim.win == null
         // The loss or chance already says what the reply does.
         is Claim.StrongReply, is Claim.PrincipleMissed -> primary is Claim.MoveQuality
         else -> true
@@ -230,7 +237,7 @@ object TeachingPolicy {
     private fun tone(primary: Claim): Tone = when (primary) {
         is Claim.AllowsMate, is Claim.AllowsForcedMate, is Claim.ExposesPiece, is Claim.AllowsTactic, is Claim.MissedWin -> Tone.SERIOUS
         is Claim.MoveQuality -> if (primary.category >= QualityCategory.MISTAKE) Tone.SERIOUS else Tone.CALM
-        is Claim.WinsMaterial, is Claim.PlaysTactic, is Claim.StopsMateThreat, is Claim.OpponentOversight -> Tone.ENCOURAGING
+        is Claim.WinsMaterial, is Claim.PlaysTactic, is Claim.StopsMateThreat, is Claim.OpponentOversight, is Claim.ImprovesOn -> Tone.ENCOURAGING
         is Claim.GameOver -> Tone.CALM
         else -> Tone.CALM
     }

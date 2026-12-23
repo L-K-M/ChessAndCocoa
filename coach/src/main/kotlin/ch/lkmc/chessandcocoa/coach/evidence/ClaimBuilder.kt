@@ -17,6 +17,8 @@ import ch.lkmc.chessandcocoa.coach.plan.PlanStatus
 import ch.lkmc.chessandcocoa.coach.tactics.Principle
 import ch.lkmc.chessandcocoa.coach.tactics.Principles
 import ch.lkmc.chessandcocoa.coach.tactics.Reasons
+import ch.lkmc.chessandcocoa.coach.tactics.Replies
+import ch.lkmc.chessandcocoa.coach.tactics.Reply
 import ch.lkmc.chessandcocoa.coach.tactics.ReplyEffect
 import ch.lkmc.chessandcocoa.coach.tactics.Tactic
 
@@ -44,6 +46,7 @@ object ClaimBuilder {
 
         assessment.tactics.forEach { finding -> tacticClaim(parent, after, assessment, finding)?.let { claims += it } }
 
+        val strongReply = assessment.reply?.let { strongReply(parent, after, it) }
         claims += Claim.MoveQuality(
             category = assessment.quality.category,
             bestSan = assessment.quality.bestSan,
@@ -53,22 +56,9 @@ object ClaimBuilder {
             continuation = continuation(parent, listOf(assessment.quality.bestMove)),
             decided = assessment.quality.isDecided,
             played = assessment.move,
+            reply = strongReply?.reply?.takeIf { Replies.isMet(parent.current, assessment.move, assessment.quality.bestMove, it) },
         )
-
-        assessment.reply?.let { reply ->
-            val strike = reply.line.first()
-            val takesBack = recaptures(parent, assessment.move, strike)
-            val cause = Reasons.cause(parent.current, assessment.move, reply)
-            if (reply.effect == ReplyEffect.PLAIN && cause == null && !isTelling(MoveEffect(after.current, strike), takesBack)) return@let
-            claims += Claim.StrongReply(
-                reply = reply,
-                marks = listOf(MarkedSquare(strike.from, SquareRole.ATTACKER), MarkedSquare(strike.to, SquareRole.THREAT)) +
-                    listOf(reply.square).filter { it != strike.to }.map { MarkedSquare(it, SquareRole.TARGET) },
-                continuation = continuation(after, reply.line),
-                cause = cause,
-                takesBack = takesBack,
-            )
-        }
+        strongReply?.let { claims += it }
         assessment.principle?.let { principle ->
             val pieces = after.current
             val squares = Principles.pieces(principle, parent.current, assessment.move)
@@ -89,6 +79,23 @@ object ClaimBuilder {
             claims += Claim.PlanTransitionClaim(episode.family, episode.current.targetSquare, episode.current.reason)
         }
         return claims
+    }
+
+    /** The [reply] to the last move of [after], or null when it does nothing worth telling. */
+    private fun strongReply(parent: Game, after: Game, reply: Reply): Claim.StrongReply? {
+        val move = after.moves.last()
+        val strike = reply.line.first()
+        val takesBack = recaptures(parent, move, strike)
+        val cause = Reasons.cause(parent.current, move, reply)
+        if (reply.effect == ReplyEffect.PLAIN && cause == null && !isTelling(MoveEffect(after.current, strike), takesBack)) return null
+        return Claim.StrongReply(
+            reply = reply,
+            marks = listOf(MarkedSquare(strike.from, SquareRole.ATTACKER), MarkedSquare(strike.to, SquareRole.THREAT)) +
+                listOf(reply.square).filter { it != strike.to }.map { MarkedSquare(it, SquareRole.TARGET) },
+            continuation = continuation(after, reply.line),
+            cause = cause,
+            takesBack = takesBack,
+        )
     }
 
     /** Review-only claims: every deliberate concession, disclosed after the game (Section 9.3). */
@@ -151,7 +158,7 @@ object ClaimBuilder {
             marks = listOf(MarkedSquare(finding.move.from, SquareRole.MOVED), MarkedSquare(finding.move.to, SquareRole.TARGET)),
             continuation = continuation(parent, finding.line.ifEmpty { listOf(finding.move) }),
             tactic = finding.tactic,
-            takesBack = parent.moves.lastOrNull()?.let { it.to == finding.move.to && parent.positions[parent.ply - 1].isCapture(it) } == true,
+            takesBack = takesBack(parent, finding.move),
         )
 
         is TacticalFinding.WinsMaterial -> Claim.WinsMaterial(finding.captured.type, finding.square, listOf(MarkedSquare(finding.square, SquareRole.TARGET)))
@@ -230,10 +237,14 @@ object ClaimBuilder {
         else -> reply.changesMore || reply.captured != null || reply.move.promotion != null || reply.before.isCastling(reply.move)
     }
 
+    /** [move] takes what has just captured something. */
+    internal fun takesBack(game: Game, move: Move): Boolean =
+        game.moves.lastOrNull()?.let { it.to == move.to && game.positions[game.ply - 1].isCapture(it) } == true
+
     private fun recaptures(before: Game, move: Move, reply: Move) = before.current.isCapture(move) && reply.to == move.to
 
     /** The first move of the tactic and what it is after. */
-    private fun tacticMarks(tactic: Tactic): List<MarkedSquare> {
+    internal fun tacticMarks(tactic: Tactic): List<MarkedSquare> {
         val strike = tactic.line.first()
         return listOf(MarkedSquare(strike.from, SquareRole.ATTACKER), MarkedSquare(strike.to, SquareRole.THREAT)) +
             tactic.targets.filter { it != strike.to }.map { MarkedSquare(it, SquareRole.TARGET) }
