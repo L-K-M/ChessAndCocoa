@@ -159,8 +159,8 @@ class ExplanationTest {
             played = "Rb2 Rxb2 Be5 Rb5 Qh6 f6 Bxf6", at = 857, best = "Qh6 f6 Be7 e5 Bxf6 Kf7", bestAt = 1626,
         ).reads("Your rook isn’t safe on b2. Nothing guards it, so I can take it with Rxb2.", "Unguarded piece", Habit.CHECK_THE_SQUARE)
         explain(
-            "3r2k1/5ppp/8/3N4/8/8/4BPPP/3R2K1 w - - 0 1",
-            played = "Bd3 Rxd5 Bxh7+ Kxh7 Rxd5", at = -10, best = "Bf3 Kf8 g3 Rb8 Nc7 Rb2", bestAt = 640,
+            "3r3k/5ppp/8/3N4/8/8/4BPPP/3R2K1 w - - 0 1",
+            played = "Bd3 Rxd5 Rc1 g6 Bf1 Rd7", at = 599, best = "Bf3 g5 Be2 f5 Bc4 f4", bestAt = 828,
         ).reads(
             "Your bishop now blocks the guard of your knight on d5. Nothing guards it, so I can take it with Rxd5. " +
                 "Bf3 would let you recapture: if I play Rxd5, you could play Rxd5.",
@@ -405,6 +405,26 @@ class ExplanationTest {
             played = "Bxh7+ Kxh7 Qd3+ Kg8 Ng5 f5 Qf3 Bxe5", at = -312, best = "Ng5 f5 Qh5 Nf6 Qe2 Re7 Ngf3 Bd7", bestAt = 105,
         )
         assertTrue(told.event.brief.startsWith("The pawn you took on h7 was guarded. I recapture with Kxh7 and win a bishop for a pawn."), told.event.brief)
+    }
+
+    @Test
+    fun aPieceThatComesBackIsNotTheReason() {
+        // Both queens hang. Black gives one up and takes the other, but the clean capture was there at once.
+        explain(
+            "1nb1rk2/p2p1ppQ/1p3n2/6B1/1P1P4/2P5/P3BP1b/R3KN1q b Q - 0 17",
+            played = "Qxf1+ Kxf1 Nxh7 Bd2 d5 f4 Nf6 Bd3", at = 825, best = "Nxh7 Be3 Rxe3 fxe3 Bc7 a3", bestAt = 1103,
+        ).reads("You could have won a queen with Nxh7: nothing was guarding it.", "Unguarded piece", Habit.FIND_LOOSE_PIECES)
+        // The queen on d4 is bait: it draws the other one away from a8, where the pawn promotes.
+        explain(
+            "8/P6p/1Q6/5p1k/3nq3/1P6/5RPP/6K1 w - - 1 37",
+            played = "Qxd4 Qxd4 a8=Q f4 Qe8+ Kh6", at = 893, best = "Qa6 Qa8 Qa1 Ne6 Rxf5+ Ng5", bestAt = 1042, quiet = true,
+        )
+        // A pawn in return is no compensation for a knight.
+        val told = explain(
+            "6k1/1b3rb1/6Q1/1p2p2n/7B/2P1P3/1q1NKPP1/7R b - - 4 32",
+            played = "Bd5 Rb1 Qxc3 Qxh5", at = 68, best = "Qa2 f3 e4 fxe4 b4 c4", bestAt = 231,
+        )
+        assertTrue(told.event.brief.startsWith("Your knight on h5 was already in danger, and this move didn’t save it."), told.event.brief)
     }
 
     @Test
@@ -821,6 +841,19 @@ class ExplanationTest {
             played = "bxc6 c4 c5 cxd5 cxd4 Qb3", at = 121, best = "bxc6 c4 c5 cxd5 cxd4 Qb3", bestAt = 121, opponentPlayed = "Bxc6", quiet = true,
         )
         assertTrue(trade.claims.none { it is Claim.WinsMaterial })
+    }
+
+    @Test
+    fun takingBaitIsNoGain() {
+        // White gives up the queen for a forced mate.
+        val mated = "Kxh7 Rh5+ Kg8 Rh8#"
+        explain("2brr1k1/p3bp1Q/1qp3p1/5R2/4B3/P1B5/1PP3PP/R6K b - - 0 21", mated, null, mated, null, mateIn = -2, bestMateIn = -2, quiet = true)
+        // The fork with d4 gets the knight back.
+        val fork = "Nxe5 d4 Bd6 dxe5 Bxe5 Bd3 Nf6 O-O d6 h3"
+        explain("r1bqk1nr/pppp1ppp/2n5/2b1N3/4P3/2N5/PPPP1PPP/R1BQKB1R b KQkq - 0 4", fork, -70, fork, -70, quiet = true)
+        // Nothing comes back for this pawn.
+        val free = "exd5 Ne5 Be2 Bc5 Nc3 O-O O-O Re8 Nxe5 Qxe5 Bf3 Bd6"
+        assertEquals("You win my pawn on d5.", brief("r1b1kb1r/ppp2ppp/2n2q2/3p4/4P3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 6", free, 729, free, 729))
     }
 
     @Test

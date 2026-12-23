@@ -23,6 +23,7 @@ import ch.lkmc.chessandcocoa.coach.tactics.Reasons
 import ch.lkmc.chessandcocoa.coach.tactics.Replies
 import ch.lkmc.chessandcocoa.coach.tactics.Tactic
 import ch.lkmc.chessandcocoa.coach.tactics.Tactics
+import ch.lkmc.chessandcocoa.engine.CandidateLine
 import ch.lkmc.chessandcocoa.engine.Score
 
 /**
@@ -57,15 +58,14 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         val side = position.sideToMove
 
         val root = analyzeDecision(parent)
-        val played = playedLine(parent, root, move)
-        val quality = quality(parent, root, move, played)
+        val compared = compare(parent, root, move)
+        val quality = quality(position, move, compared)
         val after = parent.play(move)
 
         val mistake = quality.category >= QualityCategory.INACCURACY
-        val best = root.result.lines.first().pv.map(Move::parseUci)
         val lines = Variations(
-            played = if (mistake) longEnough(parent, played.pv) else played.pv,
-            best = if (mistake) longEnough(parent, best) else best,
+            played = if (mistake) longEnough(parent, compared.played.pv) else compared.played.pv,
+            best = if (mistake) longEnough(parent, compared.best.pv) else compared.best.pv,
         )
         val tactics = tactics(parent, after, move, quality, lines, prior)
         val impact = priorPlan?.takeIf { it.isOpen && after.outcome() == null }?.let {
@@ -108,20 +108,39 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
     }
 
     /**
-     * The played move's line, from the shared root search or a restricted one
-     * at the same budget. The lines of the root search share its nodes, which
-     * is enough to call a move good. A listed move that looks weak gets a
-     * search of its own first, like any move that is not listed.
+     * The best move and the played one, each with a score that is fair to the
+     * other. The lines of the root search share its nodes, which is enough to
+     * call a move good. One that looks weak there gets a search of its own
+     * first, like any move that is not listed. That search sees it more deeply
+     * than the best move was seen, so if it finds the move good after all,
+     * both moves get a longer search each.
      */
-    private suspend fun playedLine(parent: Game, root: GameSearch, move: Move): PlayedLine {
+    private suspend fun compare(parent: Game, root: GameSearch, move: Move): Comparison {
         val side = parent.current.sideToMove
-        val bestScore = root.bestScore(side) ?: Score.Centipawns(0)
-        val listed = root.lineFor(move)?.let { PlayedLine(root.score(it, side), it.pv.map(Move::parseUci), separate = false) }
-        if (listed != null && categorize(bestScore, listed.score) <= QualityCategory.GOOD) return listed
+        fun GameSearch.scored(line: CandidateLine) = ScoredLine(score(line, side), line.pv.map(Move::parseUci))
+        suspend fun alone(only: Move, nodes: Long): ScoredLine? {
+            val search = searcher.search(parent, nodes, searchMoves = listOf(only))
+            return search.result.best?.let { search.scored(it) }
+        }
 
-        val restricted = searcher.search(parent, budgets.assessNodes, searchMoves = listOf(move))
-        val line = restricted.result.best ?: return listed ?: PlayedLine(bestScore, listOf(move), separate = true)
-        return PlayedLine(restricted.score(line, side), line.pv.map(Move::parseUci), separate = true)
+        val best = root.scored(root.result.lines.first())
+        fun looksWeak(line: ScoredLine) = categorize(best.score, line.score) > QualityCategory.GOOD
+
+        val listed = root.lineFor(move)?.let { root.scored(it) }
+        if (listed != null && !looksWeak(listed)) return Comparison(best, listed, separate = false)
+
+        val alone = alone(move, budgets.assessNodes)
+            ?: return Comparison(best, listed ?: ScoredLine(best.score, listOf(move)), separate = listed == null)
+        // A move that is not listed is no better than the last one that is.
+        val shared = listed ?: root.scored(root.result.lines.last())
+        val once = Comparison(best, alone, separate = true)
+        if (!looksWeak(shared) || looksWeak(alone)) return once
+
+        return Comparison(
+            best = alone(best.pv.first(), budgets.doubtNodes) ?: return once,
+            played = alone(move, budgets.doubtNodes) ?: return once,
+            separate = true,
+        )
     }
 
     /**
@@ -140,19 +159,19 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
     /** What is expected after the played move and after the best one; both include the move itself. */
     private data class Variations(val played: List<Move>, val best: List<Move>)
 
-    private data class PlayedLine(val score: Score, val pv: List<Move>, val separate: Boolean)
+    /** A line and its score for the player. */
+    private data class ScoredLine(val score: Score, val pv: List<Move>)
 
-    private fun quality(parent: Game, root: GameSearch, move: Move, played: PlayedLine): QualityAssessment {
-        val position = parent.current
-        val side = position.sideToMove
-        val bestLine = root.result.lines.first()
-        val bestMove = Move.parseUci(bestLine.move)
-        val bestScore = root.score(bestLine, side)
-        val playedScore = played.score
-        val separate = played.separate
+    /** [separate]: the two lines come from different searches. */
+    private data class Comparison(val best: ScoredLine, val played: ScoredLine, val separate: Boolean)
+
+    private fun quality(position: Position, move: Move, compared: Comparison): QualityAssessment {
+        val bestMove = compared.best.pv.first()
+        val bestScore = compared.best.score
+        val playedScore = compared.played.score
 
         // A separate search that rates the move above the best one contradicts it: no loss, lower confidence.
-        val contradicts = separate && playedScore.rank() > bestScore.rank()
+        val contradicts = compared.separate && playedScore.rank() > bestScore.rank()
         val category = if (move == bestMove || contradicts) QualityCategory.BEST else categorize(bestScore, playedScore)
         val loss = if (contradicts) 0 else ScoreMath.lossCp(bestScore, playedScore)
 
@@ -224,14 +243,16 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
             findings += TacticalFinding.AllowsTactic(reason(allowed))
         }
         missedWin(parent, quality, lines, allowed)?.let { findings += it }
+        // Winning something is no success when a forced mate follows.
+        val succeeds = quality.category <= QualityCategory.GOOD && !ScoreMath.isLosingMate(played)
         Tactics.find(position, lines.played)
-            ?.takeIf { quality.category <= QualityCategory.GOOD && !it.isMate && !it.isDirect && it.key == 0 }
+            ?.takeIf { succeeds && !it.isMate && !it.isDirect && it.key == 0 }
             ?.let { findings += TacticalFinding.PlaysTactic(it) }
 
-        // Taking back completes a trade; it only wins what goes beyond that.
+        // Taking back completes a trade; it only wins what goes beyond that. Half of it has to last.
         val regained = parent.moves.lastOrNull()?.takeIf { it.to == move.to }?.let { parent.positions[parent.ply - 1].capturedPiece(it) }
-        val wins = position.isCapture(move) && position.see(move) - Facts.pieceValue(regained) >= PieceType.PAWN.value
-        if (wins && quality.category <= QualityCategory.GOOD) {
+        val won = if (position.isCapture(move)) position.see(move) - Facts.pieceValue(regained) else 0
+        if (succeeds && won >= PieceType.PAWN.value && Tactics.balance(position, lines.played, regained?.type) * 2 >= won) {
             val captured = position.capturedPiece(move)!!
             findings += TacticalFinding.WinsMaterial(captured, position.capturedSquare(move)!!, position.see(move))
         }
@@ -256,11 +277,8 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         if (quality.category < QualityCategory.INACCURACY) return null
         val position = parent.current
         val move = lines.played.first()
-        fun <T> answering(line: List<Move>, read: (Position, List<Move>, PieceType?) -> T): T =
-            read(position.play(line.first()), line.drop(1), position.capturedPiece(line.first())?.type)
-
-        val unavoidable = answering(lines.best, Tactics::find)?.gain ?: 0
-        val difference = answering(lines.played, Tactics::balance) - answering(lines.best, Tactics::balance)
+        val unavoidable = answering(position, lines.best, Tactics::find)?.gain ?: 0
+        val difference = materialCost(position, lines)
         // The best line may give up material too, for something in return. Then the engine's loss shows that this one costs more.
         val loss = materialLoss(quality) ?: 0
         fun explains(tactic: Tactic?) = tactic?.takeIf {
@@ -269,11 +287,19 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
                 // In a race the pawn walks on either way. What a move gives up there is time.
                 !(it.isPawnRun && promotesAnyway(position, lines.best, it))
         }
-        explains(answering(lines.played, Tactics::find))?.let { return it }
+        explains(answering(position, lines.played, Tactics::find))?.let { return it }
 
         // Material can come out even while the reply still wins something back elsewhere, at the cost of the better chances.
         return explains(Tactics.find(after.current, lines.played.drop(1)))?.takeIf { it.line[it.payoff].to != move.to }
     }
+
+    /** Reads [line] from the opponent's side, after its first move. What that one took is owed. */
+    private fun <T> answering(position: Position, line: List<Move>, read: (Position, List<Move>, PieceType?) -> T): T =
+        read(position.play(line.first()), line.drop(1), position.capturedPiece(line.first())?.type)
+
+    /** How much more material the opponent has at the end of the played line than at the end of the best one. */
+    private fun materialCost(position: Position, lines: Variations): Int =
+        answering(position, lines.played, Tactics::balance) - answering(position, lines.best, Tactics::balance)
 
     /** Where the piece that [tactic] wins stood at its start. */
     private fun victimOf(tactic: Tactic): Square = originOf(tactic, tactic.line[tactic.payoff].to)
@@ -323,9 +349,11 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         // An even trade on one square leaves nothing exposed, and a piece the best move loses too is no reason against this one.
         val move = after.moves.last()
         val square = next.capturedSquare(reply)!!
-        val given = Facts.pieceValue(parent.current.capturedPiece(move))
-        if (square == move.to && next.see(reply) - given < PieceType.PAWN.value) return null
-        if (fallsAnyway(parent.current, lines.best, square, move)) return null
+        val taken = Facts.pieceValue(parent.current.capturedPiece(move))
+        val traded = if (square == move.to) taken else 0
+        val worth = next.see(reply) - traded
+        if (worth < PieceType.PAWN.value || fallsAnyway(parent.current, lines.best, square, move)) return null
+        if (comesBack(parent.current, lines, worth, taken - traded, quality)) return null
 
         val undefended = Facts.defenders(next, square).isEmpty()
         return TacticalFinding.LeavesPieceExposed(
@@ -333,6 +361,21 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
             alreadyExposed = alreadyExposed(parent.current, reply, captured),
             recaptureLine = recaptureDefense(parent.current, quality.bestMove, reply, captured, square),
         )
+    }
+
+    /**
+     * Whether most of what a loose piece is [worth] comes back later in the
+     * played line, so that losing it is not why the move is worse. What the
+     * move itself had [taken] on another square does not count as coming back.
+     */
+    private fun comesBack(before: Position, lines: Variations, worth: Int, taken: Int, quality: QualityAssessment): Boolean {
+        fun isMost(material: Int) = material >= worth - SMALL_RETURN
+        val cost = answering(before, lines.played, Tactics::balance) + taken
+        if (isMost(cost)) return false
+
+        // When the engine sees all of it as lost, the line only has to show some loss, or a better line without it.
+        val loss = materialLoss(quality) ?: 0
+        return loss < worth || cost <= 0 && !isMost(materialCost(before, lines))
     }
 
     /**
@@ -439,6 +482,9 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         /** How much bigger than the material the engine's loss may be before something else must be the reason. */
         private const val MAX_LOSS_RATIO = 4
         private const val PIECE_FOR_A_PAWN = 200
+
+        /** What can come back for a lost piece without making up for it. */
+        private const val SMALL_RETURN = 200
         private const val SHORT_LINE_PLIES = 6
         const val OVERSIGHT_DROP_CP = 200
         const val MATE_SLACK_MOVES = 3
@@ -460,6 +506,8 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
                     (best as Score.Mate).moves > NEAR_MATE_MOVES -> QualityCategory.INACCURACY
                     else -> QualityCategory.MISTAKE
                 }
+                // Only a search of its own can rate the played move above the best one.
+                playedMate -> QualityCategory.BEST
                 // Lost either way: lasting nearly as long as the best defense counts as best.
                 bestLosing && playedLosing ->
                     if (-(played as Score.Mate).moves < -(best as Score.Mate).moves - MATE_SLACK_MOVES) QualityCategory.GOOD else QualityCategory.BEST
