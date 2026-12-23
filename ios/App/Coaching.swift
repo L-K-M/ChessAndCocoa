@@ -30,6 +30,34 @@ struct Notation: View {
     }
 }
 
+/// A move and, when it has one, the usual name of the idea behind it.
+struct MoveHeading: View {
+    let label: String
+    let title: String?
+    let tone: Tone
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack { parts }
+            VStack(alignment: .leading, spacing: 4) { parts }
+        }
+    }
+
+    @ViewBuilder private var parts: some View {
+        Notation(label: label, tone: tone)
+        if let title { Text(title).bold().accessibilityAddTraits(.isHeader) }
+    }
+}
+
+/// The habit that would have prevented the mistake, set apart from what happened in this position.
+struct NextTime: View {
+    let advice: String
+
+    var body: some View {
+        Text("\(Text("Next time:").bold()) \(advice)").font(.reading(16))
+    }
+}
+
 struct CoachPanel: View {
     let state: SessionState
     let selection: String?
@@ -79,7 +107,8 @@ struct CoachPanel: View {
             }.padding(14).foregroundStyle(Color.umber).background(Color.honey, in: .rect(cornerRadius: 16))
         }
 
-        if let choice = comparison {
+        // A note on the same move offers the comparison itself.
+        if let choice = comparison, !state.events.contains(where: choice.belongsTo) {
             Button(action: compare) {
                 HStack(spacing: 8) {
                     ChoiceArrow().frame(width: 38, height: 24)
@@ -112,27 +141,16 @@ struct CoachPanel: View {
         if let first = state.events.first {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Notation(label: first.moveLabel, tone: first.tone)
+                    // The name of the idea would give away what "Hide" is meant to hide.
+                    MoveHeading(label: first.moveLabel, title: hidden ? nil : first.title, tone: first.tone)
                     Spacer()
                     Button(hidden ? "Show" : "Hide", systemImage: hidden ? "eye" : "eye.slash") { hidden.toggle() }
-                        .frame(minHeight: 44)
+                        .frame(minHeight: 44).fixedSize()
                 }
                 if !hidden {
                     ForEach(state.events, id: \.id) { event in
-                        if event.id != first.id { Notation(label: event.moveLabel, tone: event.tone) }
-                        if !event.expanded.isEmpty || event.evidence != nil || !event.marks.isEmpty {
-                            Button { show(event) } label: {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Text(event.brief).multilineTextAlignment(.leading)
-                                    Label("Show Me Why", systemImage: "arrow.right")
-                                        .font(.reading(16).bold()).foregroundStyle(Color.forest)
-                                        .padding(.horizontal, 16).frame(minHeight: 44)
-                                        .background(Color.leaf, in: Capsule())
-                                }
-                            }.buttonStyle(.plain)
-                        } else {
-                            Text(event.brief)
-                        }
+                        if event.id != first.id { MoveHeading(label: event.moveLabel, title: event.title, tone: event.tone) }
+                        note(event)
                     }
                 }
             }.padding(.horizontal, 14).padding(.vertical, 8)
@@ -146,6 +164,38 @@ struct CoachPanel: View {
             if reading.changes.isEmpty {
                 Text("Tap a piece to see its attackers and defenders.").font(.reading(14))
             }
+        }
+    }
+
+    @ViewBuilder private func note(_ event: TeachingEvent) -> some View {
+        let explains = !event.expanded.isEmpty || event.evidence != nil || !event.marks.isEmpty
+        if explains {
+            Button { show(event) } label: { Text(event.brief).multilineTextAlignment(.leading) }.buttonStyle(.plain)
+        } else {
+            Text(event.brief)
+        }
+        if let advice = event.nextTime { NextTime(advice: advice) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) { actions(event, explains: explains) }
+            VStack(alignment: .leading, spacing: 4) { actions(event, explains: explains) }
+        }
+    }
+
+    @ViewBuilder private func actions(_ event: TeachingEvent, explains: Bool) -> some View {
+        if explains {
+            Button { show(event) } label: {
+                Label("Show Me Why", systemImage: "arrow.right")
+                    .padding(.horizontal, 16).frame(minHeight: 44).background(Color.leaf, in: Capsule())
+            }.buttonStyle(.plain).font(.reading(16).bold()).foregroundStyle(Color.forest)
+        }
+        if let choice = comparison, choice.belongsTo(event: event) {
+            Button(action: compare) {
+                HStack(spacing: 8) {
+                    // The dashed arrow is the one on the board, so it says which move this is.
+                    ChoiceArrow().frame(width: 38, height: 24)
+                    Text("Compare \(choice.choiceSan)")
+                }.padding(.horizontal, 10).frame(minHeight: 44).contentShape(.rect)
+            }.buttonStyle(.plain).font(.reading(16).bold()).foregroundStyle(Color.forest)
         }
     }
 
@@ -241,7 +291,7 @@ struct EvidencePanel: View {
     let choose: (EvidenceLine) -> Void
 
     var body: some View {
-        Notation(label: event.moveLabel, tone: event.tone)
+        MoveHeading(label: event.moveLabel, title: event.title, tone: event.tone)
         Text(event.brief)
         if event.alternative != nil {
             Picker("Line", selection: Binding(get: { line }, set: choose)) {
@@ -274,6 +324,7 @@ struct EvidencePanel: View {
                 .font(.reading(16))
         }
         ForEach(event.expanded.indices, id: \.self) { Text(event.expanded[$0]) }
+        if let advice = event.nextTime { NextTime(advice: advice) }
     }
 
     private var start: String {

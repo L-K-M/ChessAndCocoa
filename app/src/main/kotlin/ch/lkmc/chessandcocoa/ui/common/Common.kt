@@ -2,7 +2,10 @@
 package ch.lkmc.chessandcocoa.ui.common
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
@@ -15,6 +18,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -85,6 +89,19 @@ fun NotationChip(text: String, container: Color, content: Color, modifier: Modif
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR_FIGURES),
             modifier = Modifier.padding(horizontal = Space.s, vertical = Space.xxs),
         )
+    }
+}
+
+/** A move and, when it has one, the usual name of the idea behind it: "14... Bc2" and "Discovered attack". */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MoveHeading(label: String, title: String?, tone: Tone, modifier: Modifier = Modifier) {
+    val (container, content) = toneColors(tone)
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        if (label.isNotEmpty()) NotationChip(label, container, content, Modifier.align(Alignment.CenterVertically))
+        title?.let {
+            Text(it, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() })
+        }
     }
 }
 
