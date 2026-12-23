@@ -17,6 +17,7 @@ The computer opponent pursues explicit, testable plans: attacking a square only 
 
 - **Untimed games** against three opponents: Gentle, Steady and Keen. No clock, no streaks, no nagging.
 - **Read the position.** The coach asks a question about the board, explains what the last two moves changed and compares material. Tap a piece to see its attackers and defenders. Choose Quiet to keep only serious feedback.
+- **Reasons, not grades.** When a move goes wrong, the coach says what it lost, allowed or missed, what let that happen, and what the better move does about it. The note names the idea, such as a fork or an unguarded piece, and ends with a habit to take into the next game.
 - **Compare your last move.** A dashed arrow shows what the coach would have played on your previous turn. Tap **Compare** to see both moves from the same starting position. Step through the actual reply or a possible continuation. When the moves match, **Replay** shows the exchange.
 - **Check a destination.** Select one of your pieces. A cross beside a legal move means the opponent could capture that piece after it moves. The panel shows an example and a possible recapture. A trade can still be worth making.
 - **Show me why** replays the evidence on the board without changing the game.
