@@ -9,6 +9,11 @@
   an old one when it worked before the move as well. In a game that is
   already decided, the coach only speaks up when something concrete was
   lost or missed.
+- Judge moves more fairly. Some good moves were called weak after too short
+  a look. When two looks at a move disagree, the coach now searches that
+  move and the best one longer.
+- Mention won or lost material only when it lasts. Taking a queen that was
+  given up for a forced checkmate used to be praised.
 - Offer the comparison with the coach's move inside the note about it.
 - Practice your own mistakes. Positions where you went wrong come back a
   day later, then after longer pauses. The coach says what your new move
