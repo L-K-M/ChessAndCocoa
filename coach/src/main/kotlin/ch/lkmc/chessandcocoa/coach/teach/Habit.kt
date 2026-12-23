@@ -46,16 +46,10 @@ enum class Habit {
                 claim.tactic?.motif == Motif.HANGING -> FIND_LOOSE_PIECES
                 else -> LOOK_AT_FORCING_MOVES
             }
-            is Claim.StrongReply -> when (claim.reply.effect) {
-                ReplyEffect.THREATENS, ReplyEffect.GAINS_TIME -> when (claim.cause?.kind) {
-                    CauseKind.WALKED_INTO -> CHECK_THE_SQUARE
-                    CauseKind.LEFT_GUARD -> ASK_WHAT_IT_GUARDS
-                    else -> EXPECT_THE_REPLY
-                }
-                ReplyEffect.STOPS_CASTLING -> SETTLE_THE_KING
-                ReplyEffect.TRADES_WHEN_AHEAD -> KEEP_PIECES_WHEN_BEHIND
-                ReplyEffect.THREATENS_MATE, ReplyEffect.DOUBLES_PAWNS, ReplyEffect.PINS -> EXPECT_THE_REPLY
-                ReplyEffect.PLAIN -> null
+            is Claim.StrongReply -> when (claim.cause?.kind) {
+                CauseKind.WALKED_INTO -> CHECK_THE_SQUARE
+                CauseKind.LEFT_GUARD -> ASK_WHAT_IT_GUARDS
+                else -> of(claim.reply.effect)
             }
             is Claim.PrincipleMissed -> when (claim.principle) {
                 Principle.LEAVES_PIECES_HOME -> BRING_PIECES_OUT
@@ -64,6 +58,13 @@ enum class Habit {
                 Principle.DOUBLES_OWN_PAWNS -> KEEP_PAWNS_TOGETHER
             }
             else -> null
+        }
+
+        private fun of(effect: ReplyEffect): Habit? = when (effect) {
+            ReplyEffect.THREATENS, ReplyEffect.GAINS_TIME, ReplyEffect.THREATENS_MATE, ReplyEffect.DOUBLES_PAWNS, ReplyEffect.PINS -> EXPECT_THE_REPLY
+            ReplyEffect.STOPS_CASTLING -> SETTLE_THE_KING
+            ReplyEffect.TRADES_WHEN_AHEAD -> KEEP_PIECES_WHEN_BEHIND
+            ReplyEffect.PLAIN -> null
         }
 
         private fun of(reason: Reason?): Habit? = when (reason?.cause?.kind) {

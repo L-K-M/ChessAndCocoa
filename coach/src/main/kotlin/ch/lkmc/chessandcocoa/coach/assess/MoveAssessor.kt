@@ -111,7 +111,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         val side = parent.current.sideToMove
         root.lineFor(move)?.let { return PlayedLine(root.score(it, side), it.pv.map(Move::parseUci), separate = false) }
         val restricted = searcher.search(parent, budgets.assessNodes, searchMoves = listOf(move))
-        val line = restricted.result.best ?: return PlayedLine(root.bestScore(side) ?: Score.Centipawns(0), emptyList(), separate = true)
+        val line = restricted.result.best ?: return PlayedLine(root.bestScore(side) ?: Score.Centipawns(0), listOf(move), separate = true)
         return PlayedLine(restricted.score(line, side), line.pv.map(Move::parseUci), separate = true)
     }
 
@@ -121,7 +121,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
      * where the line stops.
      */
     private suspend fun longEnough(parent: Game, line: List<Move>): List<Move> {
-        if (line.isEmpty() || line.size >= SHORT_LINE_PLIES) return line
+        if (line.size >= SHORT_LINE_PLIES) return line
         val end = line.fold(parent) { game, move -> if (game.outcome() == null) game.play(move) else game }
         if (end.outcome() != null) return line
         val next = searcher.search(end, budgets.assessNodes).result.best ?: return line
@@ -232,7 +232,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
      * an even trade is never called a loss.
      */
     private fun allowedTactic(parent: Game, after: Game, quality: QualityAssessment, lines: Variations): Tactic? {
-        if (quality.category < QualityCategory.INACCURACY || lines.best.isEmpty()) return null
+        if (quality.category < QualityCategory.INACCURACY) return null
         val position = parent.current
         val move = lines.played.first()
         fun <T> answering(line: List<Move>, read: (Position, List<Move>, PieceType?) -> T): T =

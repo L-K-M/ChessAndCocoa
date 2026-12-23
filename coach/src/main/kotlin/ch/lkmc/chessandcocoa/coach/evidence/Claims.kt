@@ -216,7 +216,7 @@ sealed interface Claim {
         val reply: Reply,
         override val marks: List<MarkedSquare>,
         override val continuation: Continuation,
-        /** What the played move did for the piece the reply attacks. */
+        /** What the played move did for the piece the reply attacks, or for the square it lands on. */
         val cause: Cause? = null,
         /** The reply recaptures what the played move captured with. */
         val takesBack: Boolean = false,

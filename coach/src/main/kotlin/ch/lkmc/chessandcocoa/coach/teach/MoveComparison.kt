@@ -32,13 +32,14 @@ data class MoveComparison(
         alternative != null && !similarScores && event.ply == played.line.fromPly + 1
 }
 
+/** [game] has the player to move. */
 internal fun example(game: Game, moves: List<String>): MoveExample? {
     val line = ClaimVerifier.example(game, moves) ?: return null
     var position = game.current
     val notes = line.moves.mapIndexed { index, move ->
         val change = ClaimVerifier.effect(position, move) ?: return null
         position = change.after
-        Renderer.annotate(change, line.sans[index])
+        Renderer.annotate(change, line.sans[index], coach = game.current.sideToMove.opposite)
     }
     return MoveExample(line, notes)
 }

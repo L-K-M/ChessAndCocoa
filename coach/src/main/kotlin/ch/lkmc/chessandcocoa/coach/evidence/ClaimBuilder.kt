@@ -57,13 +57,14 @@ object ClaimBuilder {
         assessment.reply?.let { reply ->
             val strike = reply.line.first()
             val takesBack = recaptures(parent, assessment.move, strike)
-            if (reply.effect == ReplyEffect.PLAIN && !isTelling(MoveEffect(after.current, strike), takesBack)) return@let
+            val cause = Reasons.cause(parent.current, assessment.move, reply)
+            if (reply.effect == ReplyEffect.PLAIN && cause == null && !isTelling(MoveEffect(after.current, strike), takesBack)) return@let
             claims += Claim.StrongReply(
                 reply = reply,
                 marks = listOf(MarkedSquare(strike.from, SquareRole.ATTACKER), MarkedSquare(strike.to, SquareRole.THREAT)) +
                     listOf(reply.square).filter { it != strike.to }.map { MarkedSquare(it, SquareRole.TARGET) },
                 continuation = continuation(after, reply.line),
-                cause = Reasons.cause(parent.current, assessment.move, reply),
+                cause = cause,
                 takesBack = takesBack,
             )
         }

@@ -92,13 +92,24 @@ object Reasons {
             before.capturedPiece(played)?.type,
         )
 
-    /** What the played move did for the piece that [reply] attacks: put it there, or stop guarding it. */
+    /**
+     * What the played move did for [reply]: put a piece where the reply hits it,
+     * or stop guarding the threatened piece or the square the reply lands on.
+     */
     fun cause(before: Position, played: Move, reply: Reply): Cause? {
-        if (reply.effect != ReplyEffect.THREATENS && reply.effect != ReplyEffect.GAINS_TIME) return null
+        val after = before.play(played)
         val mover = before.pieceAt(played.from)!!.type
-        if (reply.square == played.to) return Cause(CauseKind.WALKED_INTO, mover, reply.square)
-        val left = guards(before, played.from, reply.square) && !guards(before.play(played), played.to, reply.square)
-        return if (left && reply.effect == ReplyEffect.THREATENS) Cause(CauseKind.LEFT_GUARD, mover, reply.square) else null
+        val hits = reply.effect == ReplyEffect.THREATENS || reply.effect == ReplyEffect.GAINS_TIME
+        if (hits && reply.square == played.to) return Cause(CauseKind.WALKED_INTO, mover, reply.square)
+
+        fun left(square: Square) = guards(before, played.from, square) && !guards(after, played.to, square)
+        if (reply.effect == ReplyEffect.THREATENS && left(reply.square)) return Cause(CauseKind.LEFT_GUARD, mover, reply.square)
+
+        // The guard mattered when the same reply would have lost something before.
+        val landing = reply.line.first()
+        val passed = before.passTurn() ?: return null
+        val keptOut = passed.isLegal(landing) && passed.see(landing) < after.see(landing)
+        return if (keptOut && landing.to != played.to && left(landing.to)) Cause(CauseKind.LEFT_GUARD, mover, landing.to) else null
     }
 
     /** [tactic] was found in the position after [played]. */

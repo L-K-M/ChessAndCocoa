@@ -87,7 +87,7 @@ internal enum class Depth(val label: String) {
 
 private fun depth(claim: Claim): Depth = when (claim) {
     is Claim.MoveQuality, is Claim.GameOver -> Depth.MOVE
-    is Claim.StrongReply -> if (claim.reply.effect == ReplyEffect.PLAIN) Depth.REPLY else Depth.EFFECT
+    is Claim.StrongReply -> if (claim.reply.effect == ReplyEffect.PLAIN && claim.cause == null) Depth.REPLY else Depth.EFFECT
     is Claim.PrincipleMissed, is Claim.PlanRevealed, is Claim.PlanImpact -> Depth.EFFECT
     else -> Depth.OUTCOME
 }
@@ -150,7 +150,8 @@ private fun share(count: Int, of: Int): String = if (of == 0) "n/a" else "$count
 private fun mainPoint(feedback: Feedback): String {
     val event = feedback.event ?: return "silent"
     val claim = event.claims.first { it !is Claim.MoveQuality || event.claims.size == 1 }
-    return listOfNotNull(claim::class.simpleName, event.title ?: (claim as? Claim.StrongReply)?.reply?.effect?.name).joinToString(" ")
+    val reply = claim as? Claim.StrongReply
+    return listOfNotNull(claim::class.simpleName, event.title ?: reply?.reply?.effect?.name, reply?.cause?.kind?.name).joinToString(" ")
 }
 
 private fun describe(feedback: Feedback): String = buildString {

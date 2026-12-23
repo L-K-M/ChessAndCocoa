@@ -51,7 +51,7 @@ class ExplanationTest {
             played = "Qc6 Nxe5 Qf6 Qf3 c6 Nc4", at = -406, best = "Qa5 d4 Nd7 a3 c6 dxe5 Nxe5", bestAt = -113,
         )
         told.reads(
-            "Your queen was guarding the pawn on e5 until it moved. Nothing guards it, so I can take it with Nxe5. " +
+            "Your queen was guarding your pawn on e5 until it moved. Nothing guards it, so I can take it with Nxe5. " +
                 "Qa5 would let you recapture: if I play Nxe5, you could play Qxe5.",
             "Unguarded piece", Habit.ASK_WHAT_IT_GUARDS,
         )
@@ -113,7 +113,7 @@ class ExplanationTest {
         explain(
             "rnbqk1nr/p1ppppbp/1p4p1/8/7P/5R2/PPPPPPP1/RNBQKBN1 w Qkq - 0 4",
             played = "Rxf7 Kxf7 e4 Ke8 d4 c5 h5", at = -553, best = "d4 Nf6 g3 O-O Bg2 d5", bestAt = -116,
-        ).reads("The pawn you took on f7 was guarded. After Kxf7, I have won a rook for a pawn.", "Bad trade", Habit.COUNT_THE_TRADE)
+        ).reads("The pawn you took on f7 was guarded. I recapture with Kxf7 and win a rook for a pawn.", "Bad trade", Habit.COUNT_THE_TRADE)
     }
 
     @Test
@@ -124,7 +124,7 @@ class ExplanationTest {
         )
         fork.reads(
             "You took a pawn, but that lets me play Qh6+: my queen attacks your king and your rook on f4 at once. " +
-                "That wins a rook for a pawn. Your rook stepped into it on f4.",
+                "That wins me a rook for a pawn. Moving your rook to f4 made this possible.",
             "Fork", Habit.EXPECT_THE_REPLY,
         )
         assertEquals(
@@ -137,14 +137,14 @@ class ExplanationTest {
             played = "Kg3 Bxf4+ Bxf4 g5 Rh1 Rxf4 Nd2 Rxf3+ Nxf3", at = -402, best = "Qg3 b6 Bc2 Bh4 Qh3 Ra7", bestAt = 61,
         ).reads(
             "That lets me play Bxf4+ Bxf4 and then g5: your bishop on f4 is pinned to your queen by my rook on f8 and can’t get away. " +
-                "That wins a knight. I was already threatening this.",
+                "That wins me a knight. I was already threatening this.",
             "Pin", Habit.READ_THE_THREAT,
         )
         explain(
             "r3kb1r/pp4pp/2P2p1n/8/Q7/P2q1N2/3P1PPP/Bb2KB1R b kq - 2 14",
             played = "Bc2 cxb7+ Bxa4 bxa8=Q+ Kf7 Bxd3", at = -232, best = "Qe4+ Qxe4+ Bxe4 cxb7 Bxb7 Bb5+", bestAt = 638,
         ).reads(
-            "That lets me play cxb7+: moving the pawn uncovers a check from my queen on a4, and your rook on a8 falls next. That wins a rook and a pawn.",
+            "That lets me play cxb7+: moving the pawn uncovers a check from my queen on a4, and your rook on a8 falls next. That wins me a rook and a pawn.",
             "Discovered attack", Habit.EXPECT_THE_REPLY,
         )
         explain(
@@ -161,8 +161,8 @@ class ExplanationTest {
             "r1b1kbr1/ppp1qNpp/5n2/n2Pp3/2B5/3P4/PPP2PPP/RNBQK2R w KQq - 1 8",
             played = "Bg5 Nxc4 dxc4 Qxf7 Qe2 Bf5 Nc3", at = -438, best = "Ng5 Nxc4 dxc4 h6 Nf3 Bg4", bestAt = 133,
         ).reads(
-            "That lets me play Nxc4: your knight on f7 is attacked and has no safe square. That wins a bishop. " +
-                "Your bishop also took g5, a square your knight needed. Ng5 would have moved your knight out of danger.",
+            "That lets me play Nxc4: your knight on f7 is attacked and has no safe square. That wins me a bishop. " +
+                "Your bishop now stands on g5, a square your knight needed. Ng5 would have moved your knight out of danger.",
             "Trapped piece", Habit.KEEP_AN_ESCAPE,
         )
         // The bishop on a5 is lost from b4 on, even though the capture comes later.
@@ -170,7 +170,7 @@ class ExplanationTest {
             "rn1qk1n1/p5p1/1pp2pNr/b2p3p/3P1Qb1/2PBP3/PP1B1PPP/R3K1NR b KQq - 3 11",
             played = "Qd7 h3 Be6 b4 Bf7 Qg3 c5 bxa5 Nc6 Bc2 c4 Nh4", at = -748, best = "b5 Qg3 Bc7 f4 Qd7 Ne2", bestAt = -219,
         ).reads(
-            "That lets me play h3 Be6 and then b4: your bishop on a5 is attacked and has no safe square. That wins a bishop. " +
+            "That lets me play h3 Be6 and then b4: your bishop on a5 is attacked and has no safe square. That wins me a bishop. " +
                 "I was already threatening this.",
             "Trapped piece", Habit.READ_THE_THREAT,
         )
@@ -212,7 +212,7 @@ class ExplanationTest {
             "r2qk2r/ppp1bppp/2np1n2/8/4N1b1/4PQ2/PPP2PPP/R1B1KBNR w KQkq - 2 8",
             played = "Qf4 h5 Nxf6+ Bxf6 Nf3 Qe7", at = -86, best = "Nxf6+ Bxf6 Qxg4 d5 Bd3 Ne5 Qd1", bestAt = 745,
         ).reads(
-            "You had Nxf6+: that takes the knight guarding my bishop on g4, which falls next. That wins a bishop.",
+            "You had Nxf6+: that takes the knight guarding my bishop on g4, which falls next. That wins you a bishop.",
             "Removing the guard", Habit.LOOK_AT_FORCING_MOVES,
         )
         val mate = explain(
@@ -237,8 +237,8 @@ class ExplanationTest {
             "r1bqr1k1/pp2ppbp/6p1/2nb2N1/8/1PNQP1P1/P4PBP/R4RK1 w - - 0 16",
             played = "Ne6 Qxd8 Rxd8 Rac1", at = 37, best = "Qxd5 Nxd5 Bxa1 Rxa1 Rb8 b4", bestAt = 413, opponentPlayed = "Qxd5",
         ).reads(
-            "You could have recaptured with Qxd5: my knight on c3 can take back, but then it stops shielding my rook on a1 from your bishop on g7. " +
-                "That wins a rook for a bishop.",
+            "You could have recaptured with Qxd5: my knight on c3 can recapture, but then it stops shielding my rook on a1 from your bishop on g7. " +
+                "That wins you a rook for a bishop.",
             "Deflection", Habit.LOOK_AT_FORCING_MOVES,
         )
     }
@@ -276,6 +276,18 @@ class ExplanationTest {
             "r2qk2r/p4ppp/4p3/2n5/5P2/2N3P1/P6P/RN1QK2R b KQkq - 0 16",
             "O-O Qxd8 Rfxd8 O-O Rac8 Na3", -396, "Qb6 Qe2 O-O Nd1 Rad8 Nbc3", -18, ReplyEffect.TRADES_WHEN_AHEAD,
             "I could trade queens with Qxd8. I am ahead in material, so every trade helps me.", Habit.KEEP_PIECES_WHEN_BEHIND,
+        )
+        // The knight on f3 kept the queen off h4, and the pawn on g2 kept the pawn off f3.
+        reply(
+            "rnbqk1nr/pppp1ppp/8/2b5/4Pp2/5N2/PPPP2PP/RNBQKB1R w KQkq - 0 4",
+            "Ne5 Qh4+ g3 fxg3 Qg4 g2+", -673, "d4 Bb6 Bxf4 Nf6 e5 Nd5", 136, ReplyEffect.PLAIN,
+            "I could answer Qh4+. It gives check. Your knight was guarding h4 until it moved.", Habit.ASK_WHAT_IT_GUARDS,
+        )
+        reply(
+            "rn2k1nr/ppp3bp/3p4/5bp1/5p2/1PN5/PBPPN1PP/R3KB1R w KQkq - 2 10",
+            "g3 f3 Nc1 Nc6 Nd3 O-O-O", -290, "O-O-O Kd7 h4 h6 Nd5 Rh7", 22, ReplyEffect.GAINS_TIME,
+            "I could answer f3. That attacks your knight on e2, so you have to spend your next move on it. Your pawn was guarding f3 until it moved.",
+            Habit.ASK_WHAT_IT_GUARDS,
         )
     }
 
@@ -317,7 +329,7 @@ class ExplanationTest {
             "rnb3nr/ppppkpp1/7p/2P3N1/7P/3B2P1/PPP5/RNB2RK1 w - - 2 13",
             played = "Nxf7 Nc6 Nxh8 Ne5 Re1 d6", at = 970, best = "Nxf7 Nc6 Nxh8 Ne5 Re1 d6", bestAt = 970,
         )
-        assertEquals("My rook on h8 is attacked and has no safe square. That wins a rook and a pawn.", trap.event.brief)
+        assertEquals("My rook on h8 is attacked and has no safe square. That wins you a rook and a pawn.", trap.event.brief)
         assertEquals("Trapped piece", trap.event.title)
         assertNull(trap.event.habit)
 
@@ -406,7 +418,7 @@ class ExplanationTest {
         val lost = "3r2k1/1p3pp1/p4n1p/2p4P/P5P1/1P3P2/2r5/5RK1 w - - 0 24"
         val told = explain(lost, "g5 Rdd2 Re1 Nxh5 Re8+ Kh7 Re2 Rxe2", null, "Re1 g5 hxg6 Kg7 f4 Rdd2", -953, mateIn = -7)
         assertEquals(
-            "Your pawn was guarding the pawn on h5 until it moved. Nothing guards it, so I can take it with Nxh5. Re1 would let you recapture: if I play Nxh5, you could play gxh5.",
+            "Your pawn was guarding your pawn on h5 until it moved. Nothing guards it, so I can take it with Nxh5. Re1 would let you recapture: if I play Nxh5, you could play gxh5.",
             told.event.brief,
         )
         assertTrue(told.claims.none { it is Claim.AllowsForcedMate })

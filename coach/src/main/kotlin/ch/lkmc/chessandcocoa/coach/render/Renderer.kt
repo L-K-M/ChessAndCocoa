@@ -59,7 +59,7 @@ object Renderer {
             else -> if (turnedDown != null) "This move is not part of a longer plan."
                 else {
                     val change = ClaimVerifier.effect(Position.fromFen(decision.fen), decision.move)
-                    val annotation = change?.let { " ${decision.san} ${effect(it)}." }.orEmpty()
+                    val annotation = change?.let { " ${decision.san} ${effect(it, coach = decision.side)}." }.orEmpty()
                     "I didn’t choose a longer plan here.$annotation"
                 }
         }
@@ -101,8 +101,7 @@ object Renderer {
         return if (planIsReason) "I chose this move to $aim, as my plan intended." else "This move $does, which also fits my plan."
     }
 
-    /** [leading] is false for a point that only adds to a more important one. */
-    fun render(claim: Claim, numbers: NumberDetail = NumberDetail.HIDDEN, leading: Boolean = true): String = when (claim) {
+    fun render(claim: Claim, numbers: NumberDetail = NumberDetail.HIDDEN): String = when (claim) {
         is Claim.GameOver -> gameOver(claim)
         is Claim.AllowsMate -> allowsMate(claim) + background(claim.reason, claim.continuation)
         is Claim.AllowsForcedMate -> forcedMate(claim) + background(claim.reason, claim.continuation)
@@ -114,7 +113,7 @@ object Renderer {
         is Claim.PrincipleMissed -> principle(claim)
         is Claim.WinsMaterial -> "You win my ${name(claim.captured)} on ${claim.square}."
         is Claim.StopsMateThreat -> "Your move stops ${claim.threatSan}, which would have been checkmate."
-        is Claim.MoveQuality -> quality(claim, numbers, leading)
+        is Claim.MoveQuality -> quality(claim, numbers)
         is Claim.PlanRevealed -> revealed(claim)
         is Claim.PlanImpact -> impact(claim)
         is Claim.BetterDefense -> "${claim.san} would also have dealt with my plan, without that cost."
@@ -140,7 +139,7 @@ object Renderer {
         if (claim.unavoidable) return "I have checkmate next with ${claim.mateSan}. No move here would have prevented a checkmate."
         val base = "That allows checkmate: ${claim.mateSan}."
         val support = claim.supporters.firstOrNull() ?: return base
-        return "$base My ${name(claim.matingPiece.type)} would be protected by the ${name(support.second)} on ${support.first}."
+        return "$base My ${name(claim.matingPiece.type)} would be protected by my ${name(support.second)} on ${support.first}."
     }
 
     /** A long line is there to play through, not to read. */
@@ -163,7 +162,7 @@ object Renderer {
         return "$consequence ${defense[0]} would let you recapture: if I play ${defense[1]}, you could play ${defense[2]}."
     }
 
-    private fun quality(claim: Claim.MoveQuality, numbers: NumberDetail, leading: Boolean): String {
+    private fun quality(claim: Claim.MoveQuality, numbers: NumberDetail): String {
         val detail = if (numbers == NumberDetail.SHOWN && claim.lossCp != null && claim.lossCp > 0) {
             " (about ${pawns(claim.lossCp)} by the engine's estimate)"
         } else {
@@ -172,15 +171,15 @@ object Renderer {
         val comparison = claim.continuation?.takeIf { claim.category != QualityCategory.BEST }?.let { line ->
             val move = line.moves.singleOrNull() ?: return@let null
             val before = Position.fromFen(line.startFen)
-            val benefit = ClaimVerifier.effect(before, move)?.let(::benefit) ?: return@let null
+            val benefit = ClaimVerifier.effect(before, move)?.let { benefit(it, coach = before.sideToMove.opposite) } ?: return@let null
             if (before.san(move) == claim.bestSan) " It $benefit." else null
         }.orEmpty()
         return when (claim.category) {
             QualityCategory.BEST -> if (claim.playedWasBest) "That is the move I would have chosen too." else "That is as strong as any move here."
             QualityCategory.GOOD -> "A sound move. ${claim.bestSan} was a little more precise$detail."
             QualityCategory.INACCURACY -> "${claim.bestSan} was stronger$detail."
-            QualityCategory.MISTAKE -> (if (leading) "That costs you something. " else "") + "${claim.bestSan} was clearly stronger$detail."
-            QualityCategory.BLUNDER -> (if (leading) "That is a serious mistake. " else "") + "${claim.bestSan} was much stronger$detail."
+            QualityCategory.MISTAKE -> "${claim.bestSan} was clearly stronger$detail."
+            QualityCategory.BLUNDER -> "${claim.bestSan} was much stronger$detail."
         } + comparison
     }
 

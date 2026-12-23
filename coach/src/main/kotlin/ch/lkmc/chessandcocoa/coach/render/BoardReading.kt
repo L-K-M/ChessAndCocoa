@@ -12,60 +12,75 @@ import ch.lkmc.chessandcocoa.coach.evidence.MoveEffect
 import ch.lkmc.chessandcocoa.coach.facts.Facts
 import ch.lkmc.chessandcocoa.coach.plan.PassedPawnTemplate
 
-/** A short annotation, with SAN as the subject. No claim about why anybody chose the move. */
-internal fun Renderer.effect(effect: MoveEffect): String = with(effect) {
+/**
+ * A short annotation, with SAN as the subject. No claim about why anybody chose
+ * the move. "My" pieces are those of [coach], "your" pieces the player's.
+ */
+internal fun Renderer.effect(effect: MoveEffect, coach: Side): String = with(effect) {
     if (after.isCheckmate()) return "gives checkmate"
     if (after.isStalemate()) return "leaves no legal move and draws by stalemate"
-    val action = action(this) ?: return furtherEffect(this) ?: "moves the ${name(piece)} from ${move.from} to ${move.to}"
-    if (checkers.isEmpty()) action else "$action and ${check(this)}"
+    val action = action(this, coach) ?: return furtherEffect(this, coach) ?: "moves the ${name(piece)} from ${move.from} to ${move.to}"
+    if (checkers.isEmpty()) action else "$action and ${check(this, coach)}"
 }
 
 /** What sets a better move apart, or null when all it does is stand elsewhere. */
-internal fun Renderer.benefit(effect: MoveEffect): String? = with(effect) {
+internal fun Renderer.benefit(effect: MoveEffect, coach: Side): String? = with(effect) {
     // Every legal move gets the king out of check.
     val stepsAway = before.isCheck() && piece == PieceType.KING && captured == null
     when {
-        after.isCheckmate() -> effect(this)
-        stepsAway || action(this) == null -> furtherEffect(this)
-        captured != null && checkers.isEmpty() && (newPin != null || attacksPiece) -> "${effect(this)} and ${furtherEffect(this)}"
-        else -> effect(this)
+        after.isCheckmate() -> effect(this, coach)
+        stepsAway || action(this, coach) == null -> furtherEffect(this, coach)
+        captured != null && checkers.isEmpty() && (newPin != null || attacksPiece) -> "${effect(this, coach)} and ${furtherEffect(this, coach)}"
+        else -> effect(this, coach)
     }
 }
 
 /** What the move itself is, when that comes before anything it changes around it. */
-private fun Renderer.action(effect: MoveEffect): String? = with(effect) {
+private fun Renderer.action(effect: MoveEffect, coach: Side): String? = with(effect) {
     when {
         before.isCastling(move) -> "castles and brings the rook to ${if (move.to.file == 6) "f" else "d"}${move.to.rank + 1}"
         move.promotion != null -> "promotes the pawn to a ${name(piece)}"
-        captured != null -> "takes the ${name(captured)} on ${before.capturedSquare(move)}" +
+        captured != null -> "takes ${owner(side.opposite, coach)} ${name(captured)} on ${before.capturedSquare(move)}" +
             if (before.isEnPassant(move)) " en passant" else ""
         before.isCheck() -> if (piece == PieceType.KING) "moves the king out of check" else "blocks the check on ${move.to}"
         else -> null
     }
 }
 
-private fun Renderer.check(effect: MoveEffect): String = with(effect) {
-    if (checkers.size > 1) "gives double check" else "gives check with the ${name(after.pieceAt(checkers.first())?.type)} on ${checkers.first()}"
+private fun Renderer.check(effect: MoveEffect, coach: Side): String = with(effect) {
+    when {
+        checkers.size > 1 -> "gives double check"
+        checkers.first() == move.to -> "gives check"
+        else -> "gives check with ${unit(after, checkers.first(), coach)}"
+    }
 }
 
+private fun owner(side: Side, coach: Side) = if (side == coach) "my" else "your"
+
+/** "my knight on c6" or "your knight on c6". */
+private fun Renderer.unit(position: Position, square: Square, coach: Side): String =
+    position.pieceAt(square)?.let { "${owner(it.side, coach)} ${name(it.type)} on $square" } ?: square.name
+
 /** What the move changes for other pieces, or for its own reach; null for a move that only goes somewhere. */
-internal fun Renderer.furtherEffect(effect: MoveEffect): String? = with(effect) {
-    fun unit(square: Square) = "${name(after.pieceAt(square)?.type)} on $square"
-    if (checkers.isNotEmpty()) return check(this)
-    newPin?.let { (target, from) -> return "pins the ${unit(target)} to the king with the ${unit(from)}" }
+internal fun Renderer.furtherEffect(effect: MoveEffect, coach: Side): String? = with(effect) {
+    fun unit(square: Square) = unit(after, square, coach)
+    if (checkers.isNotEmpty()) return check(this, coach)
+    newPin?.let { (target, from) ->
+        return "pins ${unit(target)} to ${owner(side.opposite, coach)} king" + if (from == move.to) "" else " with ${unit(from)}"
+    }
     if (offersTrade) return "offers to trade ${name(piece)}s"
     if (pushesPassedPawn && !attacksPiece) return "pushes the passed pawn toward promotion"
     attacks.firstOrNull()?.let { (from, target) ->
-        if (from != move.to) return "opens an attack by the ${unit(from)} on the ${unit(target)}"
+        if (from != move.to) return "opens an attack by ${unit(from)} on ${unit(target)}"
         val second = attacks.drop(1).firstOrNull { it.first == from }?.second
-        return "attacks the ${unit(target)}" + (second?.let { " and the ${unit(it)}" } ?: "")
+        return "attacks ${unit(target)}" + (second?.let { " and ${unit(it)}" } ?: "")
     }
-    guards?.let { return "defends the attacked ${unit(it)}" }
-    freedBishop?.let { return "opens a diagonal for the bishop on $it" + (center.firstOrNull()?.let { sq -> " and covers $sq" } ?: "") }
+    guards?.let { return "defends ${owner(side, coach)} attacked ${name(after.pieceAt(it)?.type)} on $it" }
+    freedBishop?.let { return "opens a diagonal for ${unit(it)}" + (center.firstOrNull()?.let { sq -> " and covers $sq" } ?: "") }
     val control = center.takeIf { it.isNotEmpty() }?.joinToString(" and ")
     if (develops) return "brings the ${name(piece)} off the back rank" + (control?.let { " and covers $it" } ?: "")
     if (control != null) return "adds control of $control in the center"
-    closedBishop?.let { return "closes the diagonal of the bishop on $it" }
+    closedBishop?.let { return "closes the diagonal of ${unit(it)}" }
     if (piece == PieceType.ROOK && after.pieces().none { (sq, p) -> sq.file == move.to.file && p.type == PieceType.PAWN }) {
         return "puts the rook on the open ${move.to.name.first()}-file"
     }
@@ -74,11 +89,11 @@ internal fun Renderer.furtherEffect(effect: MoveEffect): String? = with(effect) 
     if (gained != null && piece != PieceType.KING) "brings $gained under the ${name(piece)}’s control" else null
 }
 
-internal fun Renderer.annotate(change: MoveEffect, san: String): String {
+internal fun Renderer.annotate(change: MoveEffect, san: String, coach: Side): String {
     val defense = if (Facts.threatenedMates(change.before, change.side.opposite).isNotEmpty() &&
         Facts.mateInOneMoves(change.after).isEmpty() && !change.after.isCheckmate()
     ) " That stops the immediate mate." else ""
-    return "$san ${effect(change)}.$defense"
+    return "$san ${effect(change, coach)}.$defense"
 }
 
 internal fun Renderer.captureReply(line: Continuation): String {
@@ -86,7 +101,7 @@ internal fun Renderer.captureReply(line: Continuation): String {
     val capture = line.moves[1]
     val attacker = name(position.pieceAt(capture.from)?.type)
     val special = if (position.isEnPassant(capture)) " en passant" else ""
-    val answer = line.sans.getOrNull(2)?.let { " You could take back with $it." }.orEmpty()
+    val answer = line.sans.getOrNull(2)?.let { " You could recapture with $it." }.orEmpty()
     return "After ${line.sans.first()}, my $attacker on ${capture.from} could take it$special with ${line.sans[1]}.$answer"
 }
 
@@ -102,7 +117,7 @@ internal fun Renderer.readBoard(game: Game): BoardReading {
         val change = ClaimVerifier.effect(before, move) ?: return@mapNotNull null
         val label = moveLabel(before.fullmoveNumber, before.sideToMove == Side.WHITE, before.san(move))
         val who = if (before.sideToMove == pos.sideToMove) "You" else "Me"
-        "$who · $label ${effect(change)}."
+        "$who · $label ${effect(change, coach = pos.sideToMove.opposite)}."
     }
     return BoardReading(question(game), material(pos), changes)
 }

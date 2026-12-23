@@ -121,7 +121,7 @@ object TeachingPolicy {
         }
         val brief = listOfNotNull(
             lead?.let { Renderer.render(it, numbers) },
-            Renderer.render(primary, numbers, leading = lead == null),
+            Renderer.render(primary, numbers),
         ).joinToString(" ")
 
         val secondary = visible
@@ -136,7 +136,7 @@ object TeachingPolicy {
             tone = tone(primary),
             moveLabel = moveLabel,
             brief = brief,
-            expanded = secondary.map { Renderer.render(it, numbers, leading = false) },
+            expanded = secondary.map { Renderer.render(it, numbers) },
             marks = (if (primary is Claim.MoveQuality && lead != null) lead.marks else primary.marks + lead?.marks.orEmpty()).distinct(),
             evidence = (if (primary is Claim.MoveQuality) lead?.continuation else null)
                 ?: primary.continuation ?: secondary.firstNotNullOfOrNull { it.continuation },
@@ -148,7 +148,7 @@ object TeachingPolicy {
 
     /** Which fact best explains a weaker move that lost nothing at once. */
     private fun shortcoming(claim: Claim): Int = when (claim) {
-        is Claim.StrongReply -> if (claim.reply.effect == ReplyEffect.PLAIN) 1 else 3
+        is Claim.StrongReply -> if (claim.reply.effect == ReplyEffect.PLAIN && claim.cause == null) 1 else 3
         is Claim.PrincipleMissed -> 2
         else -> 0
     }
