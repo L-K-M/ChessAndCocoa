@@ -10,6 +10,8 @@ import ch.lkmc.chessandcocoa.coach.assess.QualityCategory
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
 import ch.lkmc.chessandcocoa.coach.evidence.Flaw
 import ch.lkmc.chessandcocoa.coach.game.GameRecord
+import ch.lkmc.chessandcocoa.coach.render.Renderer
+import ch.lkmc.chessandcocoa.coach.render.advice
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -39,6 +41,8 @@ data class PracticeCard(
     /** The player made this mistake; otherwise somebody else did. */
     val isOwn: Boolean = true,
 ) {
+    val advice: String get() = Renderer.advice(habit)
+
     /** The same position of the same game, whatever has happened to the card since. */
     fun isSamePosition(other: PracticeCard) = gameId == other.gameId && moves == other.moves
 }

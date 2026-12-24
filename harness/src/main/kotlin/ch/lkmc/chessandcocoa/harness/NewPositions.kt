@@ -4,6 +4,7 @@ package ch.lkmc.chessandcocoa.harness
 import ch.lkmc.chessandcocoa.chess.Game
 import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.PieceType
+import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.coach.analysis.EngineAnalyst
 import ch.lkmc.chessandcocoa.coach.analysis.Searcher
@@ -24,6 +25,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.random.Random
 
 /**
@@ -81,7 +83,7 @@ private sealed interface Source {
 }
 
 /** A usable position. [holding] is how many moves are as good as the best one. */
-private class Found(val card: PracticeCard, val rating: Int, val idea: String?, val best: String, val holding: Int, val legal: Int, val told: String)
+private class Found(val card: PracticeCard, val rating: Int, val idea: String?, val best: Move, val holding: Int, val legal: Int, val told: String)
 
 private class Finder(private val searcher: Searcher) {
     private val coach = Coach(searcher)
@@ -93,13 +95,23 @@ private class Finder(private val searcher: Searcher) {
         val answer = before.play(mistake)
         return listOfNotNull(
             use(before, "$id-1", rating.toInt()) { mistake },
-            use(answer, "$id-2", rating.toInt()) { it },
+            // There is something to win here. A habit about my threats would not lead to it.
+            use(answer, "$id-2", rating.toInt()) { it }?.takeIf { it.card.habit in CHANCE_HABITS },
         )
     }
 
     /** An empty board teaches little about threats and guards, so only the lessons about pawn endings come from here. */
-    suspend fun fromEnding(source: Source.Ending): List<Found> =
-        listOfNotNull(use(source.game, source.id, ENDING_RATING) { it }?.takeIf { it.card.habit in PAWN_ENDING_HABITS })
+    suspend fun fromEnding(source: Source.Ending): List<Found> = listOfNotNull(
+        use(source.game, source.id, ENDING_RATING) { it }?.takeIf {
+            it.card.habit in PAWN_ENDING_HABITS && (it.card.habit != Habit.LEAD_WITH_THE_KING || leads(source.game.current, it.best))
+        },
+    )
+
+    /** The king goes to the pawn's file or near it. Far from there, only the distance to the other king counts. */
+    private fun leads(position: Position, best: Move): Boolean {
+        val pawn = Side.entries.firstNotNullOf { position.squaresOf(it, PieceType.PAWN).firstOrNull() }
+        return position.pieceAt(best.from)?.type == PieceType.KING && abs(best.to.file - pawn.file) <= 2
+    }
 
     /** [played] gets the most tempting weak move, the best of those that do not hold, and says which one to explain. */
     private suspend fun use(game: Game, id: String, rating: Int, played: (Move) -> Move): Found? {
@@ -110,7 +122,7 @@ private class Finder(private val searcher: Searcher) {
         val search = searcher.search(game, CHOICE_NODES, multiPv = legal.size)
         val best = search.bestScore(side)?.takeUnless(::isLost) ?: return null
         val (holding, weak) = search.result.lines.partition { holds(best, search.score(it, side)) }
-        if (holding.size > maxOf(2, legal.size / HOLDING_SHARE)) return null
+        if (holding.size > MOST_HOLDING) return null
         // Hardly anybody is tempted by a rook where a queen is to be had.
         val tempting = weak.map { Move.parseUci(it.move) }.firstOrNull { it.promotion == null || it.promotion == PieceType.QUEEN } ?: return null
 
@@ -123,7 +135,7 @@ private class Finder(private val searcher: Searcher) {
         val event = solved.event ?: return null
         val claim = event.claims.first() as? Claim.ImprovesOn ?: return null
         if (solved.result != PracticeResult.SOLVED || !claim.isExplained && card.habit !in PAWN_ENDING_HABITS) return null
-        return Found(card, rating, judged.events.last().idea?.name, position.san(move), holding.size, legal.size, event.brief)
+        return Found(card, rating, judged.events.last().idea?.name, move, holding.size, legal.size, event.brief)
     }
 
     /** Finding the best move should save something. */
@@ -163,10 +175,13 @@ private fun ending(random: Random): Game? {
 
 private fun row(found: Found): String = with(found) {
     val position = Game.fromMoves(card.initialFen, card.moves).current
-    listOf(card.habit, card.gameId, rating, idea ?: "-", "$holding/$legal", position.fen(), position.san(card.played), best, told).joinToString("\t")
+    listOf(card.habit, card.gameId, rating, idea ?: "-", "$holding/$legal", position.fen(), position.san(card.played), position.san(best), told).joinToString("\t")
 }
 
 private val PREFERENCES = ExperiencePreferences()
+
+/** What to look for when the player has something to win. */
+private val CHANCE_HABITS = setOf(Habit.FIND_LOOSE_PIECES, Habit.LOOK_AT_FORCING_MOVES, Habit.FOLLOW_THE_KING)
 
 /** In these the coach knows for certain what each move leads to, and says so. */
 private val PAWN_ENDING_HABITS = setOf(Habit.LEAD_WITH_THE_KING, Habit.COUNT_THE_RACE, Habit.STAY_BEFORE_THE_PAWN)
@@ -178,7 +193,7 @@ private const val ROUND = 3
 private const val PAWN_ENDINGS = 3000
 private const val ENDING_RATING = 1000
 private const val MIN_CHOICE = 5
-private const val HOLDING_SHARE = 8
+private const val MOST_HOLDING = 2
 private const val HOLDS_CP = 50
 private const val LOST_CP = -200
 private const val CHOICE_NODES = 400_000L

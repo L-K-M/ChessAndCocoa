@@ -650,6 +650,8 @@ class ScreensTest {
         repeat(3) { index ->
             compose.onNodeWithText("Position ${index + 1} of 3", substring = true).assertIsDisplayed()
             compose.onNodeWithText("Find a better move than", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Remember: After each move of mine, look first at what it attacks.").assertIsDisplayed()
+            if (index == 1) compose.onRoot().captureRoboImage(shot("practice-new-position"))
             compose.onNodeWithText("Skip").performClick()
             compose.waitForIdle()
         }

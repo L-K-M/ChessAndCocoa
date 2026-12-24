@@ -19,9 +19,10 @@ class NewPositions(private val read: () -> String?) {
     }
 
     /**
-     * A round about [habit], the easiest position first; empty when there are
-     * none. The same game always gets the same round, and another game most
-     * likely a different one.
+     * A round about [habit] in the order of the file, which begins with the
+     * easiest puzzles; empty when there are no positions for it. The same
+     * game always gets the same round, and another game most likely a
+     * different one.
      */
     fun round(habit: Habit, gameId: String): List<PracticeCard> {
         val all = byHabit[habit].orEmpty()

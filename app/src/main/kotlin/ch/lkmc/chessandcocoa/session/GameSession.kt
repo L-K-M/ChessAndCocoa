@@ -98,7 +98,7 @@ data class PracticeState(
     /** False for a position tried straight from a review, which may not come back. */
     val isKept: Boolean,
     val result: PracticeResult? = null,
-    /** The habit this position teaches, once it has been tried. */
+    /** The habit this position teaches: from the start when the player came to practice it, otherwise once the position has been tried. */
     val advice: String? = null,
     val answerShown: Boolean = false,
 ) {
@@ -253,7 +253,7 @@ class GameSession(
 
         // A move still being assessed is not in the record yet: taking it back just drops it.
         val restored = if (current.phase == Phase.ASSESSING) record else coach.takeBack(record, clock())
-        val practice = current.practice?.copy(result = null, advice = null, answerShown = false)
+        val practice = current.practice?.let { it.copy(result = null, advice = adviceAhead(it.card), answerShown = false) }
         continueGame(commit(restored, events = if (restored === record) current.events else emptyList(), hint = null, practice))
     }
 
@@ -284,9 +284,13 @@ class GameSession(
             index = index,
             playedSan = record.game.current.san(card.played),
             isKept = book.cards.value.any(card::isSamePosition),
+            advice = adviceAhead(card),
         )
         continueGame(commit(record, events = emptyList(), hint = null, practice))
     }
+
+    /** The review has just named the habit of a new position. With a mistake of the player's own, it would be a hint. */
+    private fun adviceAhead(card: PracticeCard): String? = card.advice.takeUnless { card.isOwn }
 
     private suspend fun tryAgain(practice: PracticeState, record: GameRecord, move: Move, preferences: ExperiencePreferences) {
         val step = runCatching { coach.tryAgain(record, practice.card, move, preferences, clock()) }

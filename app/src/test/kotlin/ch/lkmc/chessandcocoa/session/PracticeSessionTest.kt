@@ -166,6 +166,7 @@ class PracticeSessionTest {
         assertEquals("a3", asked.practice?.playedSan)
         assertTrue(asked.practice!!.isKept && asked.practice.isLast)
         assertNull(asked.resumable)
+        assertNull(asked.practice.advice, "the habit would be a hint")
 
         val missed = session.tries("h2h3")
         assertEquals(PracticeResult.MISSED, missed.practice?.result)
@@ -186,6 +187,25 @@ class PracticeSessionTest {
         assertEquals("f3 guards your pawn on e4, so dxe4 no longer works.", solved.events.single().brief)
         assertNull(solved.comparison, "there is nothing left to compare")
         assertFalse(games.list().orEmpty().any { solved.record!!.gameId in it }, "practice is no game to continue")
+    }
+
+    /** The player comes for the habit, so it stays in view. Nothing about somebody else's mistake is kept. */
+    @Test
+    fun aNewPositionShowsItsHabitAndIsNotKept() = runBlocking {
+        val card = keptCard()
+        book.clear()
+        val session = practice()
+        session.startPractice(listOf(card.copy(gameId = "puzzle", isOwn = false, dueAtMillis = 0)))
+        val asked = session.await(Phase.HUMAN_TURN)
+        assertEquals("After each move of mine, look first at what it attacks.", asked.practice?.advice)
+        assertFalse(asked.practice!!.isKept)
+
+        assertEquals(PracticeResult.REPEATED, session.tries("a2a3").practice?.result)
+        session.takeBack()
+        assertEquals(asked.practice, session.await(Phase.HUMAN_TURN).practice)
+        assertEquals(PracticeResult.SOLVED, session.tries("f2f3").practice?.result)
+        book.flush()
+        assertEquals(emptyList(), book.cards.value)
     }
 
     @Test
