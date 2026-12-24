@@ -7,6 +7,7 @@ import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.chess.Square
+import ch.lkmc.chessandcocoa.coach.endings.KingAndPawn
 import ch.lkmc.chessandcocoa.coach.facts.Facts
 import kotlinx.serialization.Serializable
 
@@ -227,6 +228,15 @@ enum class Principle {
 
     /** A pawn captured onto a file that already had one of its own. */
     DOUBLES_OWN_PAWNS,
+
+    /** King and pawn against king: the pawn went ahead of its king, and the win is gone. */
+    PUSHES_PAWN_TOO_SOON,
+
+    /** King and pawn against king: the win is gone for another reason. */
+    LETS_PAWN_BE_STOPPED,
+
+    /** King against king and pawn: the draw is gone. */
+    LETS_PAWN_THROUGH,
 }
 
 object Principles {
@@ -234,6 +244,7 @@ object Principles {
     fun of(before: Position, played: Move, better: Move): Principle? {
         if (!before.isLegal(played) || !before.isLegal(better) || played == better) return null
         val side = before.sideToMove
+        if (KingAndPawn.pawnSide(before) != null) return ofPawnEnding(before, played, better)
         val queensOn = Side.entries.all { before.squaresOf(it, PieceType.QUEEN).isNotEmpty() }
         fun canStillCastle(move: Move) = before.isCastling(move) || before.play(move).castling.any(side)
 
@@ -248,7 +259,30 @@ object Principles {
     fun pieces(principle: Principle, before: Position, played: Move): List<Square> = when (principle) {
         Principle.LEAVES_PIECES_HOME -> piecesAtHome(before.play(played), before.sideToMove)
         Principle.DOUBLES_OWN_PAWNS -> before.play(played).squaresOf(before.sideToMove, PieceType.PAWN).filter { it.file == played.to.file }
+        Principle.PUSHES_PAWN_TOO_SOON, Principle.LETS_PAWN_BE_STOPPED, Principle.LETS_PAWN_THROUGH ->
+            before.play(played).let { after -> Side.entries.flatMap { after.squaresOf(it, PieceType.PAWN) } }
         Principle.GIVES_UP_CASTLING, Principle.LOOSENS_KING -> emptyList()
+    }
+
+    /** Only a move that changes the result is a mistake here, and the result is known for certain. */
+    private fun ofPawnEnding(before: Position, played: Move, better: Move): Principle? {
+        val side = KingAndPawn.pawnSide(before)
+        val isWon = KingAndPawn.isWon(before.play(played)) ?: return null
+        val wouldBeWon = KingAndPawn.isWon(before.play(better)) ?: (side == before.sideToMove)
+        return when {
+            isWon == wouldBeWon -> null
+            isWon -> Principle.LETS_PAWN_THROUGH.takeIf { side != before.sideToMove }
+            side != before.sideToMove -> null
+            leavesKingBehind(before, played) -> Principle.PUSHES_PAWN_TOO_SOON
+            else -> Principle.LETS_PAWN_BE_STOPPED
+        }
+    }
+
+    /** A pawn move after which the king is further back than the pawn. */
+    private fun leavesKingBehind(before: Position, move: Move): Boolean {
+        if (before.pieceAt(move.from)?.type != PieceType.PAWN) return false
+        val king = before.kingSquare(before.sideToMove)
+        return if (before.sideToMove == Side.WHITE) king.rank < move.to.rank else king.rank > move.to.rank
     }
 
     private fun doublesPawns(before: Position, move: Move): Boolean =

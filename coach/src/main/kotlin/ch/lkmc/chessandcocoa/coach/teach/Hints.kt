@@ -5,6 +5,7 @@ import ch.lkmc.chessandcocoa.chess.Game
 import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.coach.analysis.GameSearch
 import ch.lkmc.chessandcocoa.coach.analysis.ScoreMath
+import ch.lkmc.chessandcocoa.coach.endings.LoneKing
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
 import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.evidence.SquareRole
@@ -64,6 +65,8 @@ object Hints {
             val checkers = position.attackers(position.kingSquare(human), opponent)
             return Hint(HintLevel.THREAT, Renderer.question(game), checkers.map { MarkedSquare(it, SquareRole.ATTACKER) })
         }
+        // Checks and loose pieces are the wrong thing to look for here: a lone king is won by method.
+        if (LoneKing.of(position) != null) return Hint(HintLevel.THREAT, Renderer.question(game), emptyList())
         val planHint = plan?.let { planHint(game, it) }
         val passed = position.passTurn()!!
         Facts.mateInOneMoves(passed).firstOrNull()?.let { mate ->

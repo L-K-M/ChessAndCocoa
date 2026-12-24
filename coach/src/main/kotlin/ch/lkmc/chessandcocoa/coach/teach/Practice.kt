@@ -170,6 +170,7 @@ object Practice {
         is Claim.AllowsTactic -> claim.copy(reason = claim.reason.copy(remedy = null))
         is Claim.AllowsMate -> claim.copy(reason = claim.reason?.copy(remedy = null))
         is Claim.AllowsForcedMate -> claim.copy(reason = claim.reason?.copy(remedy = null))
+        is Claim.GivesDraw -> claim.copy(better = null)
         else -> claim
     }
 

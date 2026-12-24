@@ -15,6 +15,8 @@ import ch.lkmc.chessandcocoa.coach.decide.DecisionRecord
 import ch.lkmc.chessandcocoa.coach.decide.Difficulty
 import ch.lkmc.chessandcocoa.coach.decide.MoveSelector
 import ch.lkmc.chessandcocoa.coach.decide.PlanTransition
+import ch.lkmc.chessandcocoa.coach.endings.KingAndPawn
+import ch.lkmc.chessandcocoa.coach.endings.MateTable
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimBuilder
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
@@ -99,6 +101,12 @@ class Coach(searcher: Searcher, private val budgets: AnalystBudgets = AnalystBud
             val line = ClaimVerifier.captureReply(game, move) ?: return@mapNotNull null
             move.to to Renderer.captureReply(line)
         }.distinctBy { it.first }.toMap()
+    }
+
+    /** Works out the basic endings, which takes a moment. Without it the first [readBoard] or note that needs them does so. */
+    fun prepareEndings() {
+        MateTable.prepare()
+        KingAndPawn.prepare()
     }
 
     /** Warms the analyst on the human's decision while they think (Section 14.2). Safe to cancel. */

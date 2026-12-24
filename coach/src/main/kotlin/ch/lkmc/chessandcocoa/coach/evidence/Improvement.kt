@@ -3,6 +3,7 @@ package ch.lkmc.chessandcocoa.coach.evidence
 
 import ch.lkmc.chessandcocoa.chess.Game
 import ch.lkmc.chessandcocoa.chess.Move
+import ch.lkmc.chessandcocoa.chess.OutcomeReason
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.tactics.Reason
@@ -32,6 +33,9 @@ internal class Improvement(private val parent: Game, private val move: Move, pri
     private val win = flaw.missed?.takeIf { it.line.first() == move && Tactics.find(before, it.line, it.owed) == it }
         ?.takeIf { (reason == null || stakes(it) >= stakes(reason.tactic)) && !(it.isDirect && ClaimBuilder.takesBack(parent, move)) }
 
+    /** The game goes on, or ends in checkmate, where the earlier move drew it at once. */
+    private val avoided = flaw.draw?.takeIf { parent.play(earlier).outcome()?.reason == it && !isDraw(move) }
+
     /**
      * What worked for the opponent after the earlier move and can still be
      * tried, when the board alone does not show what stops it. Null otherwise.
@@ -49,6 +53,9 @@ internal class Improvement(private val parent: Game, private val move: Move, pri
         val answered = tried.takeIf(::hasNewAnswer).orEmpty()
         val shown = listOf(move) + answered.take(2)
         return when {
+            // Beside a draw that was avoided, a checkmate many moves away is not the news.
+            avoided != null && (win == null || win.line.size > Claim.NEAR_MATE_PLIES) ->
+                claim(listOf(move), listOf(MarkedSquare(move.to, SquareRole.MOVED)), avoided = avoided)
             win != null -> claim(win.line, ClaimBuilder.tacticMarks(win), win = win)
 
             reason != null && !stillWins(reason.tactic, tried) -> {
@@ -80,8 +87,11 @@ internal class Improvement(private val parent: Game, private val move: Move, pri
         reason: Reason? = null,
         reply: Reply? = null,
         win: Tactic? = null,
+        avoided: OutcomeReason? = null,
         retry: List<Move> = emptyList(),
-    ) = Claim.ImprovesOn(move, earlier, marks, ClaimBuilder.continuation(parent, line), reason, reply, win, retry)
+    ) = Claim.ImprovesOn(move, earlier, marks, ClaimBuilder.continuation(parent, line), reason, reply, win, avoided, retry)
+
+    private fun isDraw(move: Move): Boolean = parent.play(move).outcome().let { it != null && it.winner == null }
 
     private fun guarding(square: Square, guard: Square) = listOf(MarkedSquare(square, SquareRole.THREAT), MarkedSquare(guard, SquareRole.DEFENDER))
 

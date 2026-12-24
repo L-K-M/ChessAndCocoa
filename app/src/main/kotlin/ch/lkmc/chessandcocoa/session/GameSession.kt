@@ -161,6 +161,8 @@ class GameSession(
     private val saveDispatcher = book.writer
 
     init {
+        // Off the main thread, and before a game can be resumed in the middle of an ending.
+        if (store != null) scope.launch(storageDispatcher) { coach.prepareEndings() }
         if (store != null) scope.launch(storageDispatcher) {
             val saved = store.latestUnfinished()
             // A game started meanwhile is newer than anything on disk.

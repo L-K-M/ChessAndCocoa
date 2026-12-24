@@ -21,6 +21,7 @@ import ch.lkmc.chessandcocoa.coach.tactics.Motif
 import ch.lkmc.chessandcocoa.coach.tactics.Principles
 import ch.lkmc.chessandcocoa.coach.tactics.Reasons
 import ch.lkmc.chessandcocoa.coach.tactics.Replies
+import ch.lkmc.chessandcocoa.coach.tactics.Reply
 import ch.lkmc.chessandcocoa.coach.tactics.Tactic
 import ch.lkmc.chessandcocoa.coach.tactics.Tactics
 import ch.lkmc.chessandcocoa.engine.CandidateLine
@@ -102,7 +103,7 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
             coachLine = root.result.best?.takeIf {
                 root.result.complete && it.move == root.result.bestMove && it.move == quality.bestMove.uci
             }?.pv?.take(COMPARISON_PLIES).orEmpty(),
-            reply = if (mistake) Replies.read(after.current, lines.played.drop(1)) else null,
+            reply = if (mistake) tellingReply(position, move, lines) else null,
             principle = if (mistake) Principles.of(position, move, quality.bestMove) else null,
         )
     }
@@ -154,6 +155,15 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
         if (end.outcome() != null) return line
         val next = searcher.search(end, budgets.assessNodes).result.best ?: return line
         return line + next.pv.map(Move::parseUci)
+    }
+
+    /** The strong reply to [move]. One that is expected after the best move as well, and works there too, is no reason against this one. */
+    private fun tellingReply(before: Position, move: Move, lines: Variations): Reply? {
+        val reply = Replies.read(before.play(move), lines.played.drop(1)) ?: return null
+        val better = lines.best.first()
+        val isSharedByBest = lines.best.getOrNull(1) == reply.line.first() &&
+            Replies.fate(before, move, better, reply) == null && Reasons.cause(before, move, reply) == null
+        return reply.takeUnless { isSharedByBest }
     }
 
     /** What is expected after the played move and after the best one; both include the move itself. */
