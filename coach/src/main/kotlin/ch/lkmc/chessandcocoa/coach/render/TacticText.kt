@@ -547,7 +547,7 @@ internal class Scene(line: Continuation, private val tactic: Tactic, private val
 private const val ALL_MINOR_PIECES = 4
 private const val NAMED_MOVES = 3
 
-private fun <T> List<T>.joinWithAnd(text: (T) -> String): String = when (size) {
+internal fun <T> List<T>.joinWithAnd(text: (T) -> String): String = when (size) {
     0, 1 -> joinToString { text(it) }
     else -> dropLast(1).joinToString(", ") { text(it) } + " and " + text(last())
 }

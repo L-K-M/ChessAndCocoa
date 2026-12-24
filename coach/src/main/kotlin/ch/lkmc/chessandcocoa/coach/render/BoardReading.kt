@@ -155,21 +155,21 @@ internal fun Renderer.readBoard(game: Game): BoardReading {
 
 private fun Renderer.material(pos: Position): String {
     val side = pos.sideToMove
-    fun extra(owner: Side): String = PieceType.entries.mapNotNull { type ->
+    fun extra(owner: Side, article: String = "a "): String = PieceType.entries.mapNotNull { type ->
         val count = pos.squaresOf(owner, type).size - pos.squaresOf(owner.opposite, type).size
         when {
             count <= 0 -> null
-            count == 1 -> "a ${name(type)}"
+            count == 1 -> "$article${name(type)}"
             else -> "$count ${name(type)}s"
         }
-    }.joinToString(" and ")
+    }.joinWithAnd { it }
     val yours = extra(side)
     val mine = extra(side.opposite)
     return when {
         yours.isEmpty() && mine.isEmpty() -> "Material is even."
         yours.isEmpty() -> "I’m up $mine."
         mine.isEmpty() -> "You’re up $yours."
-        else -> "You have $yours for my $mine."
+        else -> "You have $yours for my ${extra(side.opposite, article = "")}."
     }
 }
 

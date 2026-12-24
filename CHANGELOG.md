@@ -21,8 +21,8 @@
   you ask. A setting turns this off and deletes the positions.
 - Open the review with one habit to work on, and offer another try at
   each clear mistake.
-- Try that habit in three new positions from other people's games. Each has
-  one or two moves that work, and the coach explains your try as usual.
+- Try that habit in three new positions, most of them from other people's
+  games. One or two moves work in each, and the coach explains your try.
 - Help you win won games. When my king is alone, the coach asks for the
   next step toward checkmate, says how many moves it still takes, and warns
   when a stalemate is close. It announces a draw by repetition or the
@@ -44,6 +44,8 @@
 - Return to the game when Android has ended the app in the background.
   The game and the review used to come back as an empty screen.
 - Show bold text on iPhone and iPad.
+- Read "You have a knight for my pawn and bishop" instead of "for my a
+  pawn and a bishop".
 - Redesign the interface: a warm daylight theme and an evening theme
   that follow the system, bundled Fraunces and Atkinson Hyperlegible Next
   fonts, a framed board whose last move slides into place, a calmer
