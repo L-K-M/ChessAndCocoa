@@ -137,7 +137,7 @@ object ClaimBuilder {
     }
 
     /** Principles that already say what became of the result. */
-    private val RESULTS = setOf(Principle.PUSHES_PAWN_TOO_SOON, Principle.LETS_PAWN_BE_STOPPED, Principle.LETS_PAWN_THROUGH)
+    private val RESULTS = setOf(Principle.PUSHES_PAWN_TOO_SOON, Principle.MISSES_THE_RACE, Principle.LETS_PAWN_BE_STOPPED, Principle.LETS_PAWN_THROUGH)
     private const val WINNING_CP = 300
     private const val EVEN_CP = 60
 

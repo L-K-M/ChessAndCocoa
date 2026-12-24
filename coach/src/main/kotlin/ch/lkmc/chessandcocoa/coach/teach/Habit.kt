@@ -36,6 +36,7 @@ enum class Habit {
     LEAVE_A_MOVE,
     MAKE_PROGRESS,
     LEAD_WITH_THE_KING,
+    COUNT_THE_RACE,
     STAY_BEFORE_THE_PAWN;
 
     companion object {
@@ -68,6 +69,7 @@ enum class Habit {
                 Principle.LOOSENS_KING -> KEEP_THE_KING_COVERED
                 Principle.DOUBLES_OWN_PAWNS -> KEEP_PAWNS_TOGETHER
                 Principle.PUSHES_PAWN_TOO_SOON, Principle.LETS_PAWN_BE_STOPPED -> LEAD_WITH_THE_KING
+                Principle.MISSES_THE_RACE -> COUNT_THE_RACE
                 Principle.LETS_PAWN_THROUGH -> STAY_BEFORE_THE_PAWN
             }
             else -> null

@@ -70,7 +70,8 @@ class PracticeTest {
      * What the coach says when a mistake from [fen] is tried again. The lines
      * are Stockfish's, and each begins with the move that is played: the
      * [mistake], the [best] move, and the [try] when it is another one.
-     * [retry] is how my old idea goes after the better move.
+     * [retry] is how my old idea goes after the better move, and [before] is
+     * the move that led from [fen] to the decision, if there was one.
      */
     private fun solve(
         fen: String,
@@ -78,13 +79,15 @@ class PracticeTest {
         best: Pair<String, Score>,
         tried: Pair<String, Score> = best,
         retry: String? = null,
+        before: String? = null,
     ): Solved = runBlocking {
-        val start = Game.new(fen)
+        val start = Game.new(fen).let { game -> before?.let { game.play(game.move(it)) } ?: game }
         val move = tried.first.substringBefore(' ')
         val lines = listOf(best, mistake, tried).map { (sans, score) -> start.scripted(sans, score) } +
             listOfNotNull(retry?.let { start.play(start.move(move)).scripted(it, cp(0)) })
         val coach = Coach(Searcher(ScriptedAnalyst(*lines.toTypedArray())))
-        val card = Practice.cards(coach.played(coach.game(fen, start.current.sideToMove), mistake.first.substringBefore(' ')), NOW).single()
+        val record = coach.game(fen, start.current.sideToMove).copy(moves = start.moves)
+        val card = Practice.cards(coach.played(record, mistake.first.substringBefore(' ')), NOW).single()
         val step = coach.retry(card, move)
         assertEquals(PracticeResult.SOLVED, step.result)
         val claim = step.event!!.claims.filterIsInstance<Claim.ImprovesOn>().single()
@@ -96,6 +99,27 @@ class PracticeTest {
         val event get() = step.event!!
         val shown get() = event.evidence?.sans?.joinToString(" ")
         val marked get() = event.marks.associate { it.square.name to it.role }
+    }
+
+    /** Whatever the earlier move did wrong, there is only one thing to say about a move that ends the game. */
+    @Test
+    fun aCheckmateIsTheNews() {
+        // The queen on a3 could take back on f3 with checkmate, and was forked on a2 instead.
+        val takenBack = solve(
+            "2kr4/ppp2ppp/2n5/8/1P1PrP2/q4bP1/P3N2P/1R1Q1RBK w - - 1 18",
+            "Qxa2 Nc3 Rexd4 Bxd4 Qc4 Qe2 Rxd4" to cp(-700),
+            "Qxf3#" to Score.Mate(1),
+            before = "Rxf3",
+        )
+        assertEquals("You found checkmate: Qxf3#.", takenBack.event.brief)
+
+        // The bishop on e6 took away the last flight square, and nothing was said about Rxd4#.
+        val stopped = solve(
+            "1Rb5/5kp1/p4pNp/3p1n1P/3P1K2/5P2/P2r2P1/8 b - - 4 34",
+            "Be6 Rf8#" to Score.Mate(-1),
+            "Rxd4#" to Score.Mate(1),
+        )
+        assertEquals("Rxd4# is checkmate.", stopped.event.brief)
     }
 
     @Test

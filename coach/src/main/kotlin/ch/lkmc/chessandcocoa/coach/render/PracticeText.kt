@@ -25,12 +25,13 @@ import ch.lkmc.chessandcocoa.coach.tactics.Tactic
 internal fun Renderer.improvesOn(claim: Claim.ImprovesOn): String {
     val before = Position.fromFen(claim.continuation.startFen)
     claim.win?.let { return found(replay(before, it.line), it) }
+    val san = before.san(claim.move)
+    // Whatever was wrong with the earlier move, nothing matters after this one.
+    if (before.play(claim.move).isCheckmate()) return "$san is checkmate."
     claim.reason?.takeIf { it.remedy != null }?.let { return remedied(it, before, claim.move) }
 
-    val san = before.san(claim.move)
     claim.avoided?.let {
-        return if (before.play(claim.move).isCheckmate()) "$san is checkmate."
-        else if (it == OutcomeReason.STALEMATE) "After $san I still have a move, so the game goes on, and you are winning."
+        return if (it == OutcomeReason.STALEMATE) "After $san I still have a move, so the game goes on, and you are winning."
         else "After $san the game goes on, and you are winning."
     }
     val met = claim.reply?.takeIf { claim.retry.isEmpty() }?.let { met(it, before, claim.earlier, claim.move, Tense.NOW) }
@@ -179,6 +180,7 @@ private fun kept(principle: Principle, before: Position, move: Move): String? = 
     Principle.LOOSENS_KING -> "the pawns in front of your king stay where they are"
     Principle.DOUBLES_OWN_PAWNS -> "your pawns are not doubled"
     Principle.PUSHES_PAWN_TOO_SOON, Principle.LETS_PAWN_BE_STOPPED -> "your pawn gets through, however well I defend"
+    Principle.MISSES_THE_RACE -> "my king is too far away to catch your pawn"
     Principle.LETS_PAWN_THROUGH -> "I can’t get my pawn through any more, however well I play"
     Principle.LEAVES_PIECES_HOME -> null
 }
