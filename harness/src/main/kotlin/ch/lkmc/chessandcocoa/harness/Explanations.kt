@@ -180,7 +180,7 @@ private fun describe(feedback: Feedback): String = buildString {
  * Search results by request, appended to [file] as they arrive. Searches are
  * deterministic, so a rerun after a coaching change needs no engine time.
  */
-private class SearchCache(private val file: File?) {
+internal class SearchCache(private val file: File?) {
     private val json = Json { encodeDefaults = true }
     private val results = ConcurrentHashMap<AnalysisRequest, AnalysisResult>()
 

@@ -10,15 +10,18 @@ import ch.lkmc.chessandcocoa.coach.assess.QualityCategory
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
 import ch.lkmc.chessandcocoa.coach.evidence.Flaw
 import ch.lkmc.chessandcocoa.coach.game.GameRecord
+import ch.lkmc.chessandcocoa.coach.render.Renderer
+import ch.lkmc.chessandcocoa.coach.render.advice
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 
 /**
- * A mistake from one of the player's own games, kept to be tried again on a
- * later day. It holds the game up to that decision, so castling rights,
- * repeated positions and my last move are what they were.
+ * A mistake to improve on: from one of the player's own games, kept to be
+ * tried again on a later day, or one of the [NewPositions]. It holds the game
+ * up to that decision, so castling rights, repeated positions and my last
+ * move are what they were.
  */
 @Serializable
 data class PracticeCard(
@@ -35,7 +38,11 @@ data class PracticeCard(
     /** Solved this many times in a row, at the first try, without help and on a day it was due. */
     val solved: Int = 0,
     val dueAtMillis: Long,
+    /** The player made this mistake; otherwise somebody else did. */
+    val isOwn: Boolean = true,
 ) {
+    val advice: String get() = Renderer.advice(habit)
+
     /** The same position of the same game, whatever has happened to the card since. */
     fun isSamePosition(other: PracticeCard) = gameId == other.gameId && moves == other.moves
 }

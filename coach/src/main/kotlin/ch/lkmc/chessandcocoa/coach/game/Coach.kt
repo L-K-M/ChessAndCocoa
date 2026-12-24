@@ -28,7 +28,6 @@ import ch.lkmc.chessandcocoa.coach.render.captureReply
 import ch.lkmc.chessandcocoa.coach.teach.MoveComparison
 import ch.lkmc.chessandcocoa.coach.teach.lastComparison
 import ch.lkmc.chessandcocoa.coach.render.Renderer
-import ch.lkmc.chessandcocoa.coach.render.advice
 import ch.lkmc.chessandcocoa.coach.render.readBoard
 import ch.lkmc.chessandcocoa.coach.teach.DisclosureSetting
 import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
@@ -154,7 +153,7 @@ class Coach(searcher: Searcher, private val budgets: AnalystBudgets = AnalystBud
             // The habit belongs to the position and stays the same however the try went.
             event = step.event?.copy(habit = null),
             result = Practice.result(card, step.record.assessments.last()),
-            advice = Renderer.advice(card.habit),
+            advice = card.advice,
         )
     }
 

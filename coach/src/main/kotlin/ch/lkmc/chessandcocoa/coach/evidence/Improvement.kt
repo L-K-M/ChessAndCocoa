@@ -29,9 +29,9 @@ internal class Improvement(private val parent: Game, private val move: Move, pri
     private val reply = flaw.reply?.takeIf { reason == null && Replies.read(wrong, it.line) == it }
     private val fate = reply?.let { Replies.fate(before, earlier, move, it) }
 
-    /** A win counts more than what the earlier move allowed when at least as much is at stake. Only taking back is no win. */
+    /** A win counts more than what the earlier move allowed when at least as much is at stake. Only taking back is no win, unless it gives checkmate. */
     private val win = flaw.missed?.takeIf { it.line.first() == move && Tactics.find(before, it.line, it.owed) == it }
-        ?.takeIf { (reason == null || stakes(it) >= stakes(reason.tactic)) && !(it.isDirect && ClaimBuilder.takesBack(parent, move)) }
+        ?.takeIf { (reason == null || stakes(it) >= stakes(reason.tactic)) && (it.isMate || !it.isDirect || !ClaimBuilder.takesBack(parent, move)) }
 
     /** The game goes on, or ends in checkmate, where the earlier move drew it at once. */
     private val avoided = flaw.draw?.takeIf { parent.play(earlier).outcome()?.reason == it && !isDraw(move) }

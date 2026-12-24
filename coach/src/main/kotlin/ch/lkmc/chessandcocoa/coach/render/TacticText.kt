@@ -96,6 +96,7 @@ internal fun Renderer.advice(habit: Habit): String = when (habit) {
     Habit.LEAVE_A_MOVE -> "When you are far ahead, check before every quiet move that I will still have a legal move."
     Habit.MAKE_PROGRESS -> "When you are winning, look for a move that changes something: a trade, a pawn move or a better square for your king."
     Habit.LEAD_WITH_THE_KING -> "With only kings and pawns left, bring your king out in front and let the pawn follow."
+    Habit.COUNT_THE_RACE -> "With only a pawn left, count whether my king can still catch it. If it can’t, let the pawn run."
     Habit.STAY_BEFORE_THE_PAWN -> "Against a lone pawn, keep your king in front of it, and face my king when you can."
     Habit.KEEP_THE_KING_COVERED -> "Leave the pawns in front of your castled king where they are, unless you have a clear reason to move one."
 }
@@ -192,6 +193,7 @@ internal fun Renderer.principle(claim: Claim.PrincipleMissed): String = when (cl
         "$pieces are still at home, and this move doesn’t bring one out."
     }
     Principle.PUSHES_PAWN_TOO_SOON -> "Your pawn has gone ahead of your king. Now I can hold the draw, however well you play."
+    Principle.MISSES_THE_RACE -> "Your pawn could have run, and my king was too far away to catch it. Now I can hold the draw, however well you play."
     Principle.LETS_PAWN_BE_STOPPED -> "Now I can hold the draw, however well you play."
     Principle.LETS_PAWN_THROUGH -> "Now I can bring my pawn through, however well you defend."
     Principle.LOOSENS_KING -> "This opens up the pawns in front of your king."
@@ -545,7 +547,7 @@ internal class Scene(line: Continuation, private val tactic: Tactic, private val
 private const val ALL_MINOR_PIECES = 4
 private const val NAMED_MOVES = 3
 
-private fun <T> List<T>.joinWithAnd(text: (T) -> String): String = when (size) {
+internal fun <T> List<T>.joinWithAnd(text: (T) -> String): String = when (size) {
     0, 1 -> joinToString { text(it) }
     else -> dropLast(1).joinToString(", ") { text(it) } + " and " + text(last())
 }

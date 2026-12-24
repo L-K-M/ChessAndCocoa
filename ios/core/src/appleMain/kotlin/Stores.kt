@@ -13,6 +13,8 @@ interface Storage {
     fun writeGame(id: String, contents: String): Boolean
     fun readPractice(): String?
     fun writePractice(contents: String): Boolean
+    /** The positions that ship with the app. */
+    fun readNewPositions(): String?
     var preferences: String?
 }
 

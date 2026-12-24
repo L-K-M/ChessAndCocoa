@@ -21,13 +21,16 @@
   you ask. A setting turns this off and deletes the positions.
 - Open the review with one habit to work on, and offer another try at
   each clear mistake.
+- Try that habit in three new positions, most of them from other people's
+  games. One or two moves work in each, and the coach explains your try.
 - Help you win won games. When my king is alone, the coach asks for the
   next step toward checkmate, says how many moves it still takes, and warns
   when a stalemate is close. It announces a draw by repetition or the
   50-move rule before it happens, and suggests trades when you are ahead.
 - Explain draws that throw a win away, by stalemate or by repetition, and
   bring them back for practice. In a king and pawn ending the note says
-  for certain whether the game is still won, and names the opposition.
+  for certain whether the game is still won, names the opposition, and
+  tells a pawn that could simply have run from one that needed its king.
 - Explain chess words when you ask. Tap the name of an idea, such as
   "Fork" or "Bad trade", to read what it means.
 - Say what a mistake did to the game: "You were winning, and now the game
@@ -41,6 +44,8 @@
 - Return to the game when Android has ended the app in the background.
   The game and the review used to come back as an empty screen.
 - Show bold text on iPhone and iPad.
+- Read "You have a knight for my pawn and bishop" instead of "for my a
+  pawn and a bishop".
 - Redesign the interface: a warm daylight theme and an evening theme
   that follow the system, bundled Fraunces and Atkinson Hyperlegible Next
   fonts, a framed board whose last move slides into place, a calmer

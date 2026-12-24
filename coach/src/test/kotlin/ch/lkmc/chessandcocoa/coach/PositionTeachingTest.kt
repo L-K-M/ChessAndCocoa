@@ -20,6 +20,14 @@ import kotlin.test.assertTrue
 
 class PositionTeachingTest {
     @Test
+    fun unevenMaterialReadsLikeASentence() {
+        fun material(fen: String) = Renderer.readBoard(Game.new(fen)).material
+        assertEquals("You have a knight for my pawn and bishop.", material("6k1/5n2/8/8/8/8/P7/2B3K1 b - - 0 1"))
+        assertEquals("You have a rook for my 2 pawns and bishop.", material("6k1/2b2pp1/8/8/8/8/8/R5K1 w - - 0 1"))
+        assertEquals("You’re up a pawn, a knight and a rook.", material("6k1/8/8/8/8/8/P7/RN4K1 w - - 0 1"))
+    }
+
+    @Test
     fun checkNeedsAnAnswerEvenWithoutAPlan() = runBlocking {
         val game = gameOf("e4", "d5", "Bb5+")
         val search = TestEngine.searcher().search(game, 5000)

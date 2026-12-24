@@ -23,6 +23,7 @@ fun main(args: Array<String>) {
     when (args.firstOrNull()) {
         "explain" -> return explain(args.drop(1))
         "motifs" -> return motifs(File(args[1]))
+        "positions" -> return positions(args.drop(1))
     }
     val options = Options.parse(args)
     val stockfish = File(options.stockfish)

@@ -54,6 +54,10 @@ final class GameFiles: Storage {
 
     func writePractice(contents: String) -> Bool { write(contents, to: "practice") }
 
+    func readNewPositions() -> String? {
+        Bundle.main.url(forResource: "new-positions", withExtension: "json").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    }
+
     private func read(_ name: String) -> String? {
         try? String(contentsOf: folder.appending(path: name), encoding: .utf8)
     }

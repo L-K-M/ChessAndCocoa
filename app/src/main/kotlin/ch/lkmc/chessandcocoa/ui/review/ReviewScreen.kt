@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -77,6 +78,9 @@ data class ReviewContext(
     val onTryAgain: (Int) -> Unit,
     /** How many of the game's positions were kept for another day. */
     val comingBack: Int = 0,
+    /** How many positions from other games there are to practice the lesson in, and the way to them. */
+    val newPositions: Int = 0,
+    val onNewPositions: () -> Unit = {},
 )
 
 /**
@@ -104,6 +108,12 @@ fun ReviewScreen(review: GameReview, context: ReviewContext) {
                         SectionHeader(stringResource(R.string.review_lesson))
                         Text(lesson.advice, style = MaterialTheme.typography.titleMedium)
                         Text(lesson.evidence, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (context.newPositions > 0) {
+                            FilledTonalButton(onClick = context.onNewPositions, modifier = Modifier.padding(top = Space.s).heightIn(min = Space.touchTarget)) {
+                                Text(pluralStringResource(R.plurals.review_new_positions, context.newPositions, context.newPositions))
+                                Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = null, modifier = Modifier.padding(start = ButtonDefaults.IconSpacing).size(ButtonDefaults.IconSize))
+                            }
+                        }
                     }
                 }
 

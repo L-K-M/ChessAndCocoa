@@ -2,6 +2,7 @@
 package ch.lkmc.chessandcocoa.coach
 
 import ch.lkmc.chessandcocoa.chess.Game
+import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.OutcomeReason
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
@@ -186,6 +187,29 @@ class EndingsTest {
         )
         assertTrue(defender.event.brief.startsWith("Now I can bring my pawn through, however well you defend. Kf2 was much stronger."), defender.event.brief)
         assertEquals(Habit.STAY_BEFORE_THE_PAWN, defender.event.habit)
+    }
+
+    /** The king belongs in front of the pawn only while mine can still get there. */
+    @Test
+    fun aPawnThatCouldHaveRunIsAnotherLesson() = runBlocking {
+        val king = judge(
+            "8/1k6/8/p4K2/8/8/8/8 b - - 0 1",
+            played = "Kc6 Ke4 Kc5 Kd3 a4 Kc3 Kb5" to Score.Centipawns(0), best = "a4 Ke4 a3 Kd3 a2 Ke4 a1=Q" to Score.Mate(14),
+        )
+        val told = "Your pawn could have run, and my king was too far away to catch it. Now I can hold the draw, however well you play."
+        assertTrue(king.event.brief.startsWith("$told a4 was much stronger."), king.event.brief)
+        assertEquals(Habit.COUNT_THE_RACE, king.event.habit)
+
+        // One step instead of two is a pawn move as well, but not one that goes ahead of the king too soon.
+        val step = judge(
+            "8/8/8/8/K7/8/4k2P/8 w - - 0 1",
+            played = "h3 Kf3 Kb5 Kg3 Kc6 Kxh3 Kd6" to Score.Centipawns(0), best = "h4 Ke3 h5 Ke4 h6 Ke5 h7" to Score.Mate(18),
+        )
+        assertTrue(step.event.brief.startsWith("$told h4 was much stronger."), step.event.brief)
+
+        val card = Practice.cards(king.record, nowMillis = 0).single()
+        val better = king.coach.tryAgain(king.coach.practice(card, "try", nowMillis = 0), card, Move.parseUci("a5a4"), DETAILED, nowMillis = 0)
+        assertEquals("After a4, my king is too far away to catch your pawn.", better.event?.brief)
     }
 
     @Test

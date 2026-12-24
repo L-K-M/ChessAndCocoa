@@ -225,7 +225,8 @@ struct GameScreen: View {
         }
         switch practice.result {
         case .better: return String(localized: "Better than \(practice.playedSan), but there is a stronger move.")
-        case .repeated: return String(localized: "That is the move from your game.")
+        case .repeated:
+            return practice.card.isOwn ? String(localized: "That is the move from your game.") : String(localized: "That is the move to improve on.")
         default: return String(localized: "Not yet. There is a stronger move.")
         }
     }

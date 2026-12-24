@@ -9,6 +9,8 @@ import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.EpisodeSummary
 import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.game.Coach
+import ch.lkmc.chessandcocoa.coach.teach.Lesson
+import ch.lkmc.chessandcocoa.coach.teach.NewPositions
 import ch.lkmc.chessandcocoa.coach.teach.PracticeCard
 import ch.lkmc.chessandcocoa.coach.teach.TeachingEvent
 import ch.lkmc.chessandcocoa.data.GameStore
@@ -68,6 +70,12 @@ class AppleApp(storage: Storage, transport: UciTransport) {
     /** Positions to try again, apart from the game in progress. */
     val practice = AppleSession(GameSession(coach, store = null, preferences, scope, book), scope)
 
+    private val newPositions = NewPositions(storage::readNewPositions)
+
+    init {
+        scope.launch(storageDispatcher) { newPositions.prepare() }
+    }
+
     fun start(ready: (Boolean) -> Unit) {
         scope.launch {
             val success = withContext(Dispatchers.Default) { runCatching { engine.start() }.isSuccess }
@@ -81,6 +89,9 @@ class AppleApp(storage: Storage, transport: UciTransport) {
     }
 
     fun due(): List<PracticeCard> = book.due()
+
+    /** New positions to practice the [lesson] of a game in. A name that begins with "new" would be changed for Swift. */
+    fun roundAbout(lesson: Lesson, gameId: String): List<PracticeCard> = newPositions.round(lesson.habit, gameId)
 
     /** How many positions of one game were kept for another day. */
     fun kept(gameId: String): Int = book.cards.value.count { it.gameId == gameId }

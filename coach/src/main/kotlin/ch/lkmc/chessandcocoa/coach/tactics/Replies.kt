@@ -10,6 +10,7 @@ import ch.lkmc.chessandcocoa.chess.Square
 import ch.lkmc.chessandcocoa.coach.endings.KingAndPawn
 import ch.lkmc.chessandcocoa.coach.facts.Facts
 import kotlinx.serialization.Serializable
+import kotlin.math.abs
 
 /** What a strong reply achieves when it wins nothing outright. */
 @Serializable
@@ -232,6 +233,9 @@ enum class Principle {
     /** King and pawn against king: the pawn went ahead of its king, and the win is gone. */
     PUSHES_PAWN_TOO_SOON,
 
+    /** King and pawn against king: the pawn could have outrun the lone king, and the win is gone. */
+    MISSES_THE_RACE,
+
     /** King and pawn against king: the win is gone for another reason. */
     LETS_PAWN_BE_STOPPED,
 
@@ -259,7 +263,7 @@ object Principles {
     fun pieces(principle: Principle, before: Position, played: Move): List<Square> = when (principle) {
         Principle.LEAVES_PIECES_HOME -> piecesAtHome(before.play(played), before.sideToMove)
         Principle.DOUBLES_OWN_PAWNS -> before.play(played).squaresOf(before.sideToMove, PieceType.PAWN).filter { it.file == played.to.file }
-        Principle.PUSHES_PAWN_TOO_SOON, Principle.LETS_PAWN_BE_STOPPED, Principle.LETS_PAWN_THROUGH ->
+        Principle.PUSHES_PAWN_TOO_SOON, Principle.MISSES_THE_RACE, Principle.LETS_PAWN_BE_STOPPED, Principle.LETS_PAWN_THROUGH ->
             before.play(played).let { after -> Side.entries.flatMap { after.squaresOf(it, PieceType.PAWN) } }
         Principle.GIVES_UP_CASTLING, Principle.LOOSENS_KING -> emptyList()
     }
@@ -273,9 +277,22 @@ object Principles {
             isWon == wouldBeWon -> null
             isWon -> Principle.LETS_PAWN_THROUGH.takeIf { side != before.sideToMove }
             side != before.sideToMove -> null
+            outruns(before, better) -> Principle.MISSES_THE_RACE
             leavesKingBehind(before, played) -> Principle.PUSHES_PAWN_TOO_SOON
             else -> Principle.LETS_PAWN_BE_STOPPED
         }
+    }
+
+    /** A pawn move after which the pawn promotes without its king, because the lone king comes too late even for the new queen. */
+    private fun outruns(before: Position, move: Move): Boolean {
+        if (before.pieceAt(move.from)?.type != PieceType.PAWN || move.promotion != null) return false
+        val lastRank = if (before.sideToMove == Side.WHITE) 7 else 0
+        val steps = abs(lastRank - move.to.rank)
+        val own = before.kingSquare(before.sideToMove)
+        val isBlocked = own.file == move.to.file && abs(lastRank - own.rank) < steps
+        val other = before.kingSquare(before.sideToMove.opposite)
+        // The lone king moves first and takes the queen on the move after the promotion.
+        return !isBlocked && maxOf(abs(other.file - move.to.file), abs(other.rank - lastRank)) > steps + 1
     }
 
     /** A pawn move after which the king is further back than the pawn. */

@@ -87,6 +87,13 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 ```
 
+## Practice positions
+
+Most of the positions for practicing a new habit come from the puzzles of
+the Lichess open database (https://database.lichess.org/#puzzles), which
+Lichess has released into the public domain under Creative Commons CC0.
+The others are random king and pawn endings made for Chess & Cocoa.
+
 ## Chess pieces
 
 The ceramic chess pieces were generated with OpenAI's image generator for

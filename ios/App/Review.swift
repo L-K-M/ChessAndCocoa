@@ -31,6 +31,16 @@ struct ReviewScreen: View {
                         heading("What to work on")
                         Text(lesson.advice).font(.reading(19).bold())
                         Text(lesson.evidence).foregroundStyle(Color.muted)
+                        let positions = model.newPositions(for: lesson, in: record)
+                        if !positions.isEmpty {
+                            Button { model.startPractice(positions) } label: {
+                                HStack(spacing: 8) {
+                                    Text("Try It in \(positions.count) New Positions")
+                                    Image(systemName: "arrow.right").accessibilityHidden(true)
+                                }.padding(.horizontal, 16).frame(minHeight: 44).background(Color.leaf, in: Capsule())
+                            }.buttonStyle(.plain).font(.reading(16).bold()).foregroundStyle(Color.forest)
+                                .disabled(model.engine != .ready)
+                        }
                     }
                     if !review.moments.isEmpty {
                         heading("Moments to look at")

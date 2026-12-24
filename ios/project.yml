@@ -36,6 +36,8 @@ targets:
         buildPhase: resources
       - path: ../legal/THIRD_PARTY_NOTICES.md
         buildPhase: resources
+      - path: ../app/src/main/assets/practice/new-positions.json
+        buildPhase: resources
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: ch.lkmc.chessandcocoa
       DEVELOPMENT_TEAM: 293A48LC7B
