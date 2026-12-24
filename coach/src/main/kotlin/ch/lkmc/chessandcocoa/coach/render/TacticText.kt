@@ -2,6 +2,7 @@
 package ch.lkmc.chessandcocoa.coach.render
 
 import ch.lkmc.chessandcocoa.chess.Move
+import ch.lkmc.chessandcocoa.chess.OutcomeReason
 import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
@@ -76,6 +77,10 @@ internal fun Renderer.advice(habit: Habit): String = when (habit) {
     Habit.SETTLE_THE_KING -> "Keep castling possible until your king is safe."
     Habit.KEEP_PAWNS_TOGETHER -> "Before you capture with a pawn, see which file it lands on. Pawns side by side can guard each other."
     Habit.KEEP_PIECES_WHEN_BEHIND -> "When you are behind, avoid trades and keep the game complicated."
+    Habit.LEAVE_A_MOVE -> "When you are far ahead, check before every quiet move that I will still have a legal move."
+    Habit.MAKE_PROGRESS -> "When you are winning, look for a move that changes something: a trade, a pawn move or a better square for your king."
+    Habit.LEAD_WITH_THE_KING -> "With only kings and pawns left, bring your king out in front and let the pawn follow."
+    Habit.STAY_BEFORE_THE_PAWN -> "Against a lone pawn, keep your king in front of it, and face my king when you can."
     Habit.KEEP_THE_KING_COVERED -> "Leave the pawns in front of your castled king where they are, unless you have a clear reason to move one."
 }
 
@@ -170,8 +175,26 @@ internal fun Renderer.principle(claim: Claim.PrincipleMissed): String = when (cl
             else "Your " + claim.pieces.joinWithAnd { (square, type) -> "${name(type)} on $square" }
         "$pieces are still at home, and this move doesn’t bring one out."
     }
+    Principle.PUSHES_PAWN_TOO_SOON -> "Your pawn has gone ahead of your king. Now I can hold the draw, however well you play."
+    Principle.LETS_PAWN_BE_STOPPED -> "Now I can hold the draw, however well you play."
+    Principle.LETS_PAWN_THROUGH -> "Now I can bring my pawn through, however well you defend."
     Principle.LOOSENS_KING -> "This opens up the pawns in front of your king."
     Principle.DOUBLES_OWN_PAWNS -> "This leaves you with doubled pawns on the ${claim.pieces.first().first.name.first()}-file, which can’t guard each other."
+}
+
+/** What the draw was, what it cost or saved, and the move that would have kept the game going. */
+internal fun Renderer.givesDraw(claim: Claim.GivesDraw): String {
+    val san = claim.continuation.sans.single()
+    val what = when (claim.reason) {
+        OutcomeReason.STALEMATE -> "Stalemate: I have no legal move and I am not in check, so the game is a draw."
+        else -> outcome(claim.reason)
+    }
+    if (!claim.wasWinning) return "$what You were behind in material, so that is a good result for you."
+    val squares = claim.lastSquares.map { it.name }
+    val took = squares.takeIf { it.isNotEmpty() }
+        ?.let { " $san took the last ${if (it.size == 1) "square" else "squares"} from my king: ${it.joinWithAnd { square -> square }}." }.orEmpty()
+    val better = claim.better?.let { if (claim.reason == OutcomeReason.STALEMATE) " After $it I would still have had a move." else " $it would have kept the game going." }.orEmpty()
+    return "$what You were winning.$took$better"
 }
 
 /** For what the opponent could do before the move as well. */
@@ -284,12 +307,25 @@ private fun Renderer.remedy(reason: Reason, scene: Scene): String? {
     return remedy.san + when (remedy.kind) {
         RemedyKind.KEEPS_GUARD -> " would have kept ${scene.guarded(reason)} guarded."
         RemedyKind.GUARDS -> " would have guarded ${scene.guarded(reason)}."
-        RemedyKind.MOVES_AWAY -> " would have moved your ${scene.unitBefore(remedy.square, reason)} out of danger."
+        RemedyKind.MOVES_AWAY -> when (escape(before = scene.pieceBefore(remedy.square, reason), reason)) {
+            Escape.FROM_THREAT -> " would have moved your ${scene.unitBefore(remedy.square, reason)} out of danger."
+            Escape.IN_ADVANCE -> " would have kept your ${scene.unitBefore(remedy.square, reason)} safe."
+            Escape.OF_THE_KING -> " would have kept your king out of it."
+        }
         RemedyKind.TRADES -> " would at least have taken my ${scene.unitBefore(remedy.square, reason)} in return."
         RemedyKind.TAKES_ATTACKER -> " would have taken my ${scene.unitBefore(remedy.square, reason)} first."
         RemedyKind.BLOCKS -> " would have blocked the line of my ${scene.unitBefore(remedy.square, reason)}."
         RemedyKind.MAKES_ESCAPE -> " would have given your king a way out."
     }
+}
+
+/** What moving a piece away means. Only a threat that was there already is a danger to move out of. */
+internal enum class Escape { FROM_THREAT, IN_ADVANCE, OF_THE_KING }
+
+internal fun escape(before: PieceType?, reason: Reason): Escape = when {
+    reason.cause?.kind == CauseKind.IGNORED -> Escape.FROM_THREAT
+    before == PieceType.KING -> Escape.OF_THE_KING
+    else -> Escape.IN_ADVANCE
 }
 
 /**
@@ -465,13 +501,13 @@ internal class Scene(line: Continuation, private val tactic: Tactic, private val
     fun guarded(reason: Reason): String = reason.remedy!!.let { if (it.square == it.move.from) it.square.name else place(it.square, reason) }
 
     /** The piece that stood on [square] before the played move, whichever side it belongs to. */
-    fun unitBefore(square: Square, reason: Reason): String = Renderer.name(
-        when (square) {
-            reason.played.from -> if (reason.played.promotion != null) PieceType.PAWN else start.pieceAt(reason.played.to)?.type
-            reason.played.to -> reason.taken
-            else -> start.pieceAt(square)?.type
-        },
-    )
+    fun unitBefore(square: Square, reason: Reason): String = Renderer.name(pieceBefore(square, reason))
+
+    fun pieceBefore(square: Square, reason: Reason): PieceType? = when (square) {
+        reason.played.from -> if (reason.played.promotion != null) PieceType.PAWN else start.pieceAt(reason.played.to)?.type
+        reason.played.to -> reason.taken
+        else -> start.pieceAt(square)?.type
+    }
 
     private fun typeAt(square: Square?): String = Renderer.name(square?.let(threatened::pieceAt)?.type)
 

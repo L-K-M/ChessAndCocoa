@@ -2,6 +2,7 @@
 package ch.lkmc.chessandcocoa.coach.render
 
 import ch.lkmc.chessandcocoa.chess.Move
+import ch.lkmc.chessandcocoa.chess.OutcomeReason
 import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Square
@@ -27,6 +28,11 @@ internal fun Renderer.improvesOn(claim: Claim.ImprovesOn): String {
     claim.reason?.takeIf { it.remedy != null }?.let { return remedied(it, before, claim.move) }
 
     val san = before.san(claim.move)
+    claim.avoided?.let {
+        return if (before.play(claim.move).isCheckmate()) "$san is checkmate."
+        else if (it == OutcomeReason.STALEMATE) "After $san I still have a move, so the game goes on, and you are winning."
+        else "After $san the game goes on, and you are winning."
+    }
     val met = claim.reply?.takeIf { claim.retry.isEmpty() }?.let { met(it, before, claim.earlier, claim.move, Tense.NOW) }
     if (met != null) return "After $san, $met."
 
@@ -85,7 +91,11 @@ private fun Renderer.remedied(reason: Reason, before: Position, move: Move): Str
     val does = when (remedy.kind) {
         RemedyKind.KEEPS_GUARD -> "keeps ${scene.guarded(reason)} guarded"
         RemedyKind.GUARDS -> (remedy.guard?.let { "lets your ${name(it)} guard " } ?: "guards ") + scene.guarded(reason)
-        RemedyKind.MOVES_AWAY -> "moves your ${scene.unitBefore(remedy.square, reason)} out of danger"
+        RemedyKind.MOVES_AWAY -> when (escape(before = scene.pieceBefore(remedy.square, reason), reason)) {
+            Escape.FROM_THREAT -> "moves your ${scene.unitBefore(remedy.square, reason)} out of danger"
+            Escape.IN_ADVANCE -> "keeps your ${scene.unitBefore(remedy.square, reason)} safe"
+            Escape.OF_THE_KING -> "keeps your king out of it"
+        }
         // The piece still falls, so nothing has stopped working.
         RemedyKind.TRADES -> return "$san at least takes my ${scene.unitBefore(remedy.square, reason)} in return."
         RemedyKind.TAKES_ATTACKER -> "takes my ${scene.unitBefore(remedy.square, reason)} first"
@@ -168,6 +178,8 @@ private fun kept(principle: Principle, before: Position, move: Move): String? = 
     Principle.GIVES_UP_CASTLING -> "your king can still castle".takeUnless { before.isCastling(move) }
     Principle.LOOSENS_KING -> "the pawns in front of your king stay where they are"
     Principle.DOUBLES_OWN_PAWNS -> "your pawns are not doubled"
+    Principle.PUSHES_PAWN_TOO_SOON, Principle.LETS_PAWN_BE_STOPPED -> "your pawn gets through, however well I defend"
+    Principle.LETS_PAWN_THROUGH -> "I can’t get my pawn through any more, however well I play"
     Principle.LEAVES_PIECES_HOME -> null
 }
 

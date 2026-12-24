@@ -121,10 +121,13 @@ object TeachingPolicy {
             else -> null
         }
 
-        // The better move only answers a reply that the note has brought up.
+        // The better move only answers a reply that the note has brought up, and who is winning matters most when nothing fell.
         val numbers = if (preferences.showNumbers) NumberDetail.SHOWN else NumberDetail.HIDDEN
-        fun text(claim: Claim) =
-            Renderer.render(if (claim is Claim.MoveQuality && lead !is Claim.StrongReply) claim.copy(reply = null) else claim, numbers)
+        fun text(claim: Claim) = Renderer.render(
+            if (claim !is Claim.MoveQuality) claim
+            else claim.copy(reply = claim.reply.takeIf { lead is Claim.StrongReply }, swing = claim.swing.takeIf { claim === primary }),
+            numbers,
+        )
         val brief = listOfNotNull(lead, primary).joinToString(" ", transform = ::text)
 
         val secondary = visible
@@ -164,13 +167,14 @@ object TeachingPolicy {
 
     /** Higher is more important. */
     fun priority(claim: Claim): Int = when (claim) {
-        is Claim.GameOver -> 100
+        is Claim.GameOver, is Claim.GivesDraw -> 100
         is Claim.AllowsMate -> 90
         is Claim.AllowsForcedMate -> 85
         // A concrete loss or chance always comes before the note that a move was weaker.
         is Claim.AllowsTactic -> stakes(claim.reason.tactic.gain)
         is Claim.ExposesPiece -> stakes(claim.piece.value)
-        is Claim.MissedWin -> if (claim.mate) 84 else stakes(gain(claim))
+        // A checkmate many moves away comes after a piece that was just lost.
+        is Claim.MissedWin -> if (!claim.mate) stakes(gain(claim)) else if (claim.isNear) 84 else 79
         // What it does about the old mistake comes first, but a win of its own beats a plain comparison.
         is Claim.ImprovesOn -> if (claim.reason?.remedy != null) 59 else if (claim.win != null) 57 else 41
         is Claim.PlaysTactic -> 58
@@ -213,8 +217,12 @@ object TeachingPolicy {
         // A routine quality note adds nothing under a more specific point, nor does naming the stronger move twice.
         is Claim.MoveQuality -> (claim.category >= QualityCategory.INACCURACY || primary is Claim.PlanImpact) &&
             all.none { it is Claim.MissedWin } && (preferences.showNumbers || !namesBetterMove(primary))
-        // Next to a checkmate, a pawn is not worth the reader's attention.
-        is Claim.MissedWin -> primary !is Claim.AllowsMate && primary !is Claim.AllowsForcedMate || gain(claim) >= PieceType.KNIGHT.value
+        // Next to a checkmate, a pawn is not worth the reader's attention, and neither is a distant mate next to a draw.
+        is Claim.MissedWin -> when (primary) {
+            is Claim.AllowsMate, is Claim.AllowsForcedMate -> gain(claim) >= PieceType.KNIGHT.value
+            is Claim.GivesDraw -> claim.isNear
+            else -> !claim.mate || claim.continuation.moves.size <= SECOND_LINE_MATE_PLIES
+        }
         is Claim.PlanImpact -> claim.impacts.any { it != ImpactKind.NO_SUPPORTED_MATERIAL_EFFECT }
         // The tactic already says what it wins.
         is Claim.WinsMaterial -> primary !is Claim.PlaysTactic && (primary as? Claim.ImprovesOn)?.win == null
@@ -227,6 +235,7 @@ object TeachingPolicy {
 
     /** The point already ends with what the stronger move would have done about it. */
     private fun namesBetterMove(claim: Claim): Boolean = when (claim) {
+        is Claim.GivesDraw -> claim.better != null
         is Claim.ExposesPiece -> claim.defense != null || claim.reason?.remedy != null
         is Claim.AllowsTactic -> claim.reason.remedy != null
         is Claim.AllowsMate -> claim.reason?.remedy != null
@@ -238,9 +247,12 @@ object TeachingPolicy {
         is Claim.AllowsMate, is Claim.AllowsForcedMate, is Claim.ExposesPiece, is Claim.AllowsTactic, is Claim.MissedWin -> Tone.SERIOUS
         is Claim.MoveQuality -> if (primary.category >= QualityCategory.MISTAKE) Tone.SERIOUS else Tone.CALM
         is Claim.WinsMaterial, is Claim.PlaysTactic, is Claim.StopsMateThreat, is Claim.OpponentOversight, is Claim.ImprovesOn -> Tone.ENCOURAGING
-        is Claim.GameOver -> Tone.CALM
+        is Claim.GivesDraw -> if (primary.wasWinning) Tone.SERIOUS else Tone.ENCOURAGING
         else -> Tone.CALM
     }
+
+    /** Checkmate in five. Beyond that, "you had checkmate" is news about the engine. */
+    private const val SECOND_LINE_MATE_PLIES = 9
 
     private const val QUIET_THRESHOLD = 75
     private const val NORMAL_THRESHOLD = 40

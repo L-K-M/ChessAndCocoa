@@ -88,9 +88,9 @@ class PositionTeachingTest {
         assertEquals("takes your pawn on e5", note(opening, "f3e5", coach = Side.WHITE))
 
         // The bishop that gives the check, or makes the pin, only needs naming when another piece moved.
-        val discovery = Game.new("4k3/8/8/8/4N3/8/4Q3/4K3 w - - 0 1")
+        val discovery = Game.new("4k3/p7/8/8/4N3/8/4Q3/4K3 w - - 0 1")
         assertEquals("gives check with your queen on e2", note(discovery, "e4c5", coach = Side.BLACK))
-        assertEquals("gives check", note(Game.new("4k3/8/8/8/8/8/3Q4/4K3 w - - 0 1"), "d2e2", coach = Side.BLACK))
+        assertEquals("gives check", note(Game.new("4k3/p7/8/8/8/8/3Q4/4K3 w - - 0 1"), "d2e2", coach = Side.BLACK))
     }
 
     @Test

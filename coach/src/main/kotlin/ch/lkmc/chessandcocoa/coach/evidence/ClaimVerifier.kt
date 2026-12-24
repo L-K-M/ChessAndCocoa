@@ -155,6 +155,7 @@ object ClaimVerifier {
                     claim.pieces == Principles.pieces(claim.principle, before, played).map { it to game.current.pieceAt(it)?.type }
             } == true
             is Claim.GameOver -> game.outcome()?.reason == claim.reason || claim.reason == OutcomeReason.RESIGNATION
+            is Claim.GivesDraw -> givesDraw(claim, game)
             else -> true
         }
     }
@@ -163,11 +164,19 @@ object ClaimVerifier {
     private fun holds(tactic: Tactic?, start: Continuation, game: Game): Boolean =
         tactic == null || Tactics.find(game.positions[start.fromPly], tactic.line, tactic.owed) == tactic
 
+    /** Everything but who was winning can be read off the board again. */
+    private fun givesDraw(claim: Claim.GivesDraw, game: Game): Boolean {
+        val parent = if (game.ply > 0) game.undo() else return false
+        val move = game.moves.last()
+        val better = claim.better?.let { san -> parent.current.legalMoves().firstOrNull { parent.current.san(it) == san } ?: return false } ?: move
+        return claim == ClaimBuilder.givesDraw(parent, move, better, claim.wasWinning)
+    }
+
     /** What it says about the earlier move and about [game]'s move has to follow from the same evidence again. */
     private fun improves(claim: Claim.ImprovesOn, game: Game): Boolean {
         val ply = claim.continuation.fromPly
         if (game.moves.getOrNull(ply) != claim.move || claim.move == claim.earlier || !game.positions[ply].isLegal(claim.earlier)) return false
-        val flaw = Flaw(claim.reason, claim.reply, claim.win)
+        val flaw = Flaw(claim.reason, claim.reply, claim.win, claim.avoided)
         return claim == Improvement(game.truncate(ply), claim.move, claim.earlier, flaw).claim(claim.retry)
     }
 

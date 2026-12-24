@@ -21,6 +21,19 @@
   you ask. A setting turns this off and deletes the positions.
 - Open the review with one habit to work on, and offer another try at
   each clear mistake.
+- Help you win won games. When my king is alone, the coach asks for the
+  next step toward checkmate, says how many moves it still takes, and warns
+  when a stalemate is close. It announces a draw by repetition or the
+  50-move rule before it happens, and suggests trades when you are ahead.
+- Explain draws that throw a win away, by stalemate or by repetition, and
+  bring them back for practice. In a king and pawn ending the note says
+  for certain whether the game is still won, and names the opposition.
+- Say what a mistake did to the game: "You were winning, and now the game
+  is about even."
+- Put a lost piece before a checkmate that was many moves away.
+- Stop saying that a better move takes a piece out of danger when nothing
+  threatened it, and stop explaining a weak move with a reply that works
+  just as well against the better one.
 - Keep every save on Android. One could be lost without an error when it
   happened while the app was looking for a game to continue.
 - Return to the game when Android has ended the app in the background.

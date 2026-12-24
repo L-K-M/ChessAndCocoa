@@ -73,6 +73,23 @@ class ExplanationTest {
     }
 
     @Test
+    fun onlyAPieceUnderThreatIsMovedOutOfDanger() {
+        // The fork needs the king on g8. Before castling nothing threatened the queen.
+        val castled = brief(
+            "r1b1k2r/p2p1pp1/1pq4p/3NPP2/2B1Q3/4K3/PP4PP/n6R b kq - 0 18",
+            played = "O-O Ne7+ Kh8 Nxc6 Bb7 f6 gxf6 Rxa1 Bxc6 Qg4 d5", at = -693, best = "Qc5+ Kf3 Nc2 Qxc2 Bb7 Qe4 b5 Bb3 O-O-O Rd1 Kb8 h3", bestAt = 312,
+        )
+        assertTrue(castled.endsWith("Moving your king to g8 made this possible. Qc5+ would have kept your queen safe."), castled)
+
+        // Here it is the king that does better elsewhere, and it is in no danger either.
+        val king = brief(
+            "r3k1r1/pp3pPp/2p4Q/7P/3qb3/3B4/PPP3P1/2K1R3 b q - 1 18",
+            played = "f5 Qe6+ Kd8 Qxg8+ Kc7 Qxh7 Kb6 g8=Q Rxg8 Qxg8 Bxd3 cxd3", at = -892, best = "O-O-O Bxe4", bestAt = 198,
+        )
+        assertTrue(king.endsWith("Your pawn was guarding e6 until it moved. O-O-O would have kept your king out of it."), king)
+    }
+
+    @Test
     fun theStrongerMoveGetsNoCreditForWhatThePlayedOneDidToo() {
         // Queen and rook both take the bishop and pin the pawn.
         val sameCapture = explain(
@@ -86,7 +103,8 @@ class ExplanationTest {
             "2k1r2r/pp1n1Npp/8/1Bbp1b2/8/8/PP3PPP/R1B1R1K1 w - - 1 16",
             played = "Bd2 Rxe1+", at = 13, best = "Bf4 Rxe1+ Rxe1 Rf8 Nd6+ Bxd6", bestAt = 325,
         )
-        assertTrue(sameBishop.event.brief.endsWith(" Bf4 was much stronger. It adds control of e5 in the center."), sameBishop.event.brief)
+        // The rooks can come off after either move, so that trade explains nothing and stays out of the note.
+        assertEquals("Bf4 was much stronger. It adds control of e5 in the center. You were winning, and now the game is about even.", sameBishop.event.brief)
 
         // Both take on a3. What is left of the difference, a look at a guarded pawn, threatens nothing.
         val sameSquare = explain(
@@ -334,7 +352,7 @@ class ExplanationTest {
         )
         told.reads(
             "That lets me play d4: my pawn attacks your rook on e3 and your knight on c3 at once. That wins me a knight for a pawn. " +
-                "Moving your rook to e3 made this possible. Rg5 would have moved your rook out of danger.",
+                "Moving your rook to e3 made this possible. Rg5 would have kept your rook safe.",
             "Fork", Habit.EXPECT_THE_REPLY,
         )
     }
@@ -443,7 +461,7 @@ class ExplanationTest {
             played = "Bg5 Nxc4 dxc4 Qxf7 Qe2 Bf5 Nc3", at = -438, best = "Ng5 Nxc4 dxc4 h6 Nf3 Bg4", bestAt = 133,
         ).reads(
             "That lets me play Nxc4: your knight on f7 is attacked and has no safe square. That wins me a bishop. " +
-                "Your bishop now stands on g5, a square your knight needed. Ng5 would have moved your knight out of danger.",
+                "Your bishop now stands on g5, a square your knight needed. Ng5 would have kept your knight safe.",
             "Trapped piece", Habit.KEEP_AN_ESCAPE,
         )
         // The bishop on a5 is lost from b4 on, even though the capture comes later.
@@ -502,8 +520,13 @@ class ExplanationTest {
             played = "Rxg6 Qxh4+ Kg1 Qxh7 Rf6 Kxe7", at = -868, best = "Nf6+ Kf7 e8=Q+ Kg7 Qe7+ Kh6 Qf8#", bestAt = null, bestMateIn = 4,
             passed = "Qxh4+ Kg1 Qxh7 a4 bxa4 Re3",
         )
-        mate.reads("You had checkmate in 4, starting with Nf6+.", "Checkmate", Habit.FOLLOW_THE_KING)
-        assertTrue(mate.event.expanded.single().startsWith("You took a pawn, but that still lets me play Qxh4+: my queen attacks"), "${mate.event.expanded}")
+        // A knight that falls at once comes before a checkmate four moves away.
+        mate.reads(
+            "You took a pawn, but that still lets me play Qxh4+: my queen attacks your king and your knight on h7 at once. That wins me a knight. " +
+                "I was already threatening this. Nf6+ would have moved your knight out of danger.",
+            "Fork", Habit.READ_THE_THREAT,
+        )
+        assertEquals(listOf("You had checkmate in 4, starting with Nf6+."), mate.event.expanded)
     }
 
     @Test
@@ -554,7 +577,7 @@ class ExplanationTest {
         // The knight leaves the e-file, but the queen on e2 still closes it.
         assertEquals(
             "That lets me play Nxf3+: your queen on e2 can recapture, but then it stops shielding your rook on e1 from my rook on e8. " +
-                "That wins me a rook and a pawn for a knight. Moving your rook to e1 made this possible. Rd1 would have moved your rook out of danger.",
+                "That wins me a rook and a pawn for a knight. Moving your rook to e1 made this possible. Rd1 would have kept your rook safe.",
             brief(
                 "4r1k1/p5pp/3b4/3Nnp2/5B1q/5P2/PP2QP1P/R5K1 w - - 4 23",
                 played = "Re1 Nxf3+ Qxf3 Rxe1+ Kg2 Bxf4", at = -647, best = "Rd1 Qh5 Kg2 Bb8 Re1 h6", bestAt = 144,
@@ -577,7 +600,7 @@ class ExplanationTest {
         // The knight on e5 guards the bishop on d3, and so does the queen that takes back.
         assertEquals(
             "You took a pawn, but that lets me play Bxe5: your queen on e2 can recapture, but then it no longer guards your bishop on d3. " +
-                "That wins me a knight for a pawn. Your pawn was standing in the way until it moved. Be4 would have moved your bishop out of danger.",
+                "That wins me a knight for a pawn. Your pawn was standing in the way until it moved. Be4 would have kept your bishop safe.",
             brief(
                 "r2q1rk1/pb3p1p/1p2pbp1/2p1N3/3P4/2PB4/PP2QPPP/R4RK1 w - - 0 14",
                 played = "dxc5 Bxe5 Qxe5 Qxd3 cxb6 axb6", at = -628, best = "Be4 Bxe5 dxe5 Bxe4 Qxe4 Qd2", bestAt = -40,
@@ -745,7 +768,8 @@ class ExplanationTest {
             val told = explain(fen, played = played, at = at, best = best, bestAt = bestAt)
             assertEquals(effect, told.claims.filterIsInstance<Claim.StrongReply>().single().reply.effect)
             assertTrue(told.event.brief.startsWith("$text ${best.substringBefore(' ')} was "), told.event.brief)
-            assertTrue(told.event.brief.endsWith("stronger." + answer?.let { " After it, $it" }.orEmpty()), told.event.brief)
+            val swing = if (best.startsWith("Qb6")) " The game was about even, and now I am winning." else ""
+            assertTrue(told.event.brief.endsWith("stronger." + answer?.let { " After it, $it" }.orEmpty() + swing), told.event.brief)
             assertEquals(habit, told.event.habit)
         }
         reply(

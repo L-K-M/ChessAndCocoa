@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ch.lkmc.chessandcocoa.coach.teach
 
+import ch.lkmc.chessandcocoa.chess.OutcomeReason
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
 import ch.lkmc.chessandcocoa.coach.tactics.CauseKind
 import ch.lkmc.chessandcocoa.coach.tactics.Motif
@@ -31,7 +32,11 @@ enum class Habit {
     SETTLE_THE_KING,
     KEEP_THE_KING_COVERED,
     KEEP_PAWNS_TOGETHER,
-    KEEP_PIECES_WHEN_BEHIND;
+    KEEP_PIECES_WHEN_BEHIND,
+    LEAVE_A_MOVE,
+    MAKE_PROGRESS,
+    LEAD_WITH_THE_KING,
+    STAY_BEFORE_THE_PAWN;
 
     companion object {
         /** The habit that answers [claim], or null when it describes no mistake. */
@@ -40,8 +45,14 @@ enum class Habit {
             is Claim.AllowsTactic -> of(claim.reason) ?: EXPECT_THE_REPLY
             is Claim.AllowsMate -> if (claim.unavoidable) null else of(claim.reason) ?: EXPECT_THE_REPLY
             is Claim.AllowsForcedMate -> of(claim.reason) ?: EXPECT_THE_REPLY
+            is Claim.GivesDraw -> when {
+                !claim.wasWinning -> null
+                claim.reason == OutcomeReason.STALEMATE -> LEAVE_A_MOVE
+                claim.reason == OutcomeReason.INSUFFICIENT_MATERIAL -> null
+                else -> MAKE_PROGRESS
+            }
             is Claim.MissedWin -> when {
-                claim.mate -> FOLLOW_THE_KING
+                claim.mate -> if (claim.isNear) FOLLOW_THE_KING else LOOK_AT_FORCING_MOVES.takeIf { claim.san.last() == '+' || 'x' in claim.san }
                 claim.takesBack -> LOOK_AT_FORCING_MOVES
                 claim.tactic?.motif == Motif.HANGING -> FIND_LOOSE_PIECES
                 else -> LOOK_AT_FORCING_MOVES
@@ -56,6 +67,8 @@ enum class Habit {
                 Principle.GIVES_UP_CASTLING -> SETTLE_THE_KING
                 Principle.LOOSENS_KING -> KEEP_THE_KING_COVERED
                 Principle.DOUBLES_OWN_PAWNS -> KEEP_PAWNS_TOGETHER
+                Principle.PUSHES_PAWN_TOO_SOON, Principle.LETS_PAWN_BE_STOPPED -> LEAD_WITH_THE_KING
+                Principle.LETS_PAWN_THROUGH -> STAY_BEFORE_THE_PAWN
             }
             else -> null
         }

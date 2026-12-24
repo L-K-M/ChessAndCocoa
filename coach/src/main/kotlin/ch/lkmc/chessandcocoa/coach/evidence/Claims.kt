@@ -57,6 +57,10 @@ enum class SquareRole { TARGET, ATTACKER, DEFENDER, MOVED, THREAT }
 @Serializable
 data class MarkedSquare(val square: Square, val role: SquareRole)
 
+/** Who was winning before a move and after it, by the engine's estimate, when that changed. */
+@Serializable
+enum class Swing { WIN_TO_EVEN, EVEN_TO_LOSS, WIN_TO_LOSS }
+
 /** What was wrong with a move, kept so that a better one can later say what it changes. */
 @Serializable
 data class Flaw(
@@ -66,6 +70,8 @@ data class Flaw(
     val reply: Reply? = null,
     /** The win it missed. */
     val missed: Tactic? = null,
+    /** How it ended a won game in a draw. */
+    val draw: OutcomeReason? = null,
 ) {
     companion object {
         /** The flaw that [claims] about one move describe, the most important first. */
@@ -82,6 +88,7 @@ data class Flaw(
             // A reply that comes after a principle was not the point of the note.
             reply = (claims.firstOrNull { it is Claim.StrongReply || it is Claim.PrincipleMissed } as? Claim.StrongReply)?.reply,
             missed = claims.firstNotNullOfOrNull { (it as? Claim.MissedWin)?.tactic },
+            draw = claims.firstNotNullOfOrNull { (it as? Claim.GivesDraw)?.reason },
         )
     }
 }
@@ -93,6 +100,11 @@ data class Flaw(
  */
 @Serializable
 sealed interface Claim {
+    companion object {
+        /** Checkmate in three, counted in single moves. */
+        const val NEAR_MATE_PLIES = 5
+    }
+
     val certainty: Certainty
     val disclosure: Disclosure
     val marks: List<MarkedSquare>
@@ -109,6 +121,27 @@ sealed interface Claim {
         override val certainty get() = Certainty.RULE_VERIFIED
         override val disclosure get() = Disclosure.NOW
         override val continuation: Continuation? get() = null
+    }
+
+    /**
+     * The human's move ended the game in a draw that mattered: a win is gone,
+     * or a loss was avoided. Takes the place of [GameOver].
+     */
+    @Serializable
+    @SerialName("gives_draw")
+    data class GivesDraw(
+        val reason: OutcomeReason,
+        /** The human was winning before it; otherwise they were clearly behind in material. */
+        val wasWinning: Boolean,
+        /** For a stalemate: where the king could still have gone before the move, when only king moves were left. */
+        val lastSquares: List<Square> = emptyList(),
+        /** The stronger move, when the game goes on after it. */
+        val better: String? = null,
+        override val marks: List<MarkedSquare>,
+        override val continuation: Continuation,
+    ) : Claim {
+        override val certainty get() = if (wasWinning) Certainty.ANALYSIS_SUPPORTED else Certainty.RULE_VERIFIED
+        override val disclosure get() = Disclosure.NOW
     }
 
     @Serializable
@@ -196,6 +229,9 @@ sealed interface Claim {
     ) : Claim {
         override val certainty get() = Certainty.ANALYSIS_SUPPORTED
         override val disclosure get() = Disclosure.NOW
+
+        /** Short enough to find on the board. A mate further off is no use to somebody who has just lost a piece. */
+        val isNear: Boolean get() = !mate || continuation.moves.size <= NEAR_MATE_PLIES
     }
 
     @Serializable
@@ -237,6 +273,8 @@ sealed interface Claim {
         val played: Move? = null,
         /** The strong reply to [played], when the better move does something about it. */
         val reply: Reply? = null,
+        /** How the move changed who is winning, when it did. */
+        val swing: Swing? = null,
     ) : Claim {
         override val certainty get() = Certainty.ANALYSIS_SUPPORTED
         override val disclosure get() = Disclosure.NOW
@@ -276,6 +314,8 @@ sealed interface Claim {
         val reply: Reply? = null,
         /** What the earlier move missed and [move] starts. */
         val win: Tactic? = null,
+        /** The draw that ended the game after the earlier move, and does not come about now. */
+        val avoided: OutcomeReason? = null,
         /** The best line when the opponent still begins the same way. Empty when that can be ruled out on the board, or was not searched. */
         val retry: List<Move> = emptyList(),
     ) : Claim {
@@ -283,7 +323,7 @@ sealed interface Claim {
         override val disclosure get() = Disclosure.NOW
 
         /** It says more than that [move] is better. */
-        val isExplained: Boolean get() = reason != null || reply != null || win != null
+        val isExplained: Boolean get() = reason != null || reply != null || win != null || avoided != null
     }
 
     /** A board fact that separates the played move from [better]; not claimed to be the whole difference. */

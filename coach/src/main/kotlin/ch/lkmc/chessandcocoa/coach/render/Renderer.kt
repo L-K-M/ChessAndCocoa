@@ -13,6 +13,7 @@ import ch.lkmc.chessandcocoa.coach.assess.ImpactKind
 import ch.lkmc.chessandcocoa.coach.assess.QualityCategory
 import ch.lkmc.chessandcocoa.coach.evidence.Claim
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
+import ch.lkmc.chessandcocoa.coach.evidence.Swing
 import ch.lkmc.chessandcocoa.coach.plan.PlanFamily
 import ch.lkmc.chessandcocoa.coach.plan.PlanInstance
 import ch.lkmc.chessandcocoa.coach.plan.Subgoal
@@ -106,6 +107,7 @@ object Renderer {
 
     fun render(claim: Claim, numbers: NumberDetail = NumberDetail.HIDDEN): String = when (claim) {
         is Claim.GameOver -> gameOver(claim)
+        is Claim.GivesDraw -> givesDraw(claim)
         is Claim.AllowsMate -> allowsMate(claim) + background(claim.reason, claim.continuation)
         is Claim.AllowsForcedMate -> forcedMate(claim) + background(claim.reason, claim.continuation)
         is Claim.AllowsTactic -> allowsTactic(claim)
@@ -131,12 +133,18 @@ object Renderer {
         OutcomeReason.CHECKMATE ->
             if (claim.winner == claim.humanSide) "Checkmate. You win this game."
             else "Checkmate. I win this game. You can look back over it, or take back moves and try another defense."
+        OutcomeReason.RESIGNATION ->
+            if (claim.winner == claim.humanSide) "I resign. You win this game." else "You resigned. I win this game."
+        else -> outcome(claim.reason)
+    }
+
+    /** How a game was drawn. */
+    internal fun outcome(draw: OutcomeReason): String = when (draw) {
         OutcomeReason.STALEMATE -> "Stalemate: the side to move has no legal move and is not in check, so the game is a draw."
         OutcomeReason.INSUFFICIENT_MATERIAL -> "Neither side has enough pieces left to checkmate, so the game is a draw."
         OutcomeReason.THREEFOLD_REPETITION -> "The same position has come up three times, so the game is a draw."
         OutcomeReason.FIFTY_MOVE_RULE -> "Fifty moves passed without a capture or a pawn move, so the game is a draw."
-        OutcomeReason.RESIGNATION ->
-            if (claim.winner == claim.humanSide) "I resign. You win this game." else "You resigned. I win this game."
+        OutcomeReason.CHECKMATE, OutcomeReason.RESIGNATION -> "The game is over."
     }
 
     private fun allowsMate(claim: Claim.AllowsMate): String {
@@ -189,7 +197,15 @@ object Renderer {
             QualityCategory.INACCURACY -> "${claim.bestSan} was stronger$detail."
             QualityCategory.MISTAKE -> "${claim.bestSan} was clearly stronger$detail."
             QualityCategory.BLUNDER -> "${claim.bestSan} was much stronger$detail."
-        } + comparison
+        } + comparison + swing(claim)
+    }
+
+    /** "Much stronger" says nothing about what was at stake. */
+    private fun swing(claim: Claim.MoveQuality): String = when (claim.swing.takeIf { claim.category >= QualityCategory.MISTAKE }) {
+        Swing.WIN_TO_EVEN -> " You were winning, and now the game is about even."
+        Swing.WIN_TO_LOSS -> " You were winning, and now I am."
+        Swing.EVEN_TO_LOSS -> " The game was about even, and now I am winning."
+        null -> ""
     }
 
     private fun revealed(claim: Claim.PlanRevealed): String {

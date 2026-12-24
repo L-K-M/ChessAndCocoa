@@ -6,6 +6,7 @@ import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.chess.Position
 import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.chess.Square
+import ch.lkmc.chessandcocoa.coach.endings.LoneKing
 import ch.lkmc.chessandcocoa.coach.evidence.ClaimVerifier
 import ch.lkmc.chessandcocoa.coach.evidence.Continuation
 import ch.lkmc.chessandcocoa.coach.evidence.MoveEffect
@@ -19,6 +20,7 @@ import ch.lkmc.chessandcocoa.coach.plan.PassedPawnTemplate
 internal fun Renderer.effect(effect: MoveEffect, coach: Side): String = with(effect) {
     if (after.isCheckmate()) return "gives checkmate"
     if (after.isStalemate()) return "leaves no legal move and draws by stalemate"
+    hunt(this, coach)?.let { return it }
     val action = action(this, coach) ?: return furtherEffect(this, coach) ?: "moves the ${name(piece)} from ${move.from} to ${move.to}"
     if (checkers.isEmpty()) action else "$action and ${check(this, coach)}"
 }
@@ -30,6 +32,7 @@ internal fun Renderer.effect(effect: MoveEffect, coach: Side): String = with(eff
  */
 internal fun Renderer.benefit(effect: MoveEffect, coach: Side, played: MoveEffect?): String? = with(effect) {
     if (after.isCheckmate()) return effect(this, coach)
+    pawnEnding(this, coach)?.let { return it.takeIf { _ -> played?.let { other -> pawnEnding(other, coach) } != it } }
     // Every legal move gets the king out of check, and which square it is blocked on is not the point.
     fun MoveEffect.blocks() = before.isCheck() && piece != PieceType.KING && captured == null
     val stepsAway = before.isCheck() && piece == PieceType.KING && captured == null
@@ -59,7 +62,7 @@ private fun Renderer.action(effect: MoveEffect, coach: Side): String? = with(eff
     }
 }
 
-private fun Renderer.check(effect: MoveEffect, coach: Side): String = with(effect) {
+internal fun Renderer.check(effect: MoveEffect, coach: Side): String = with(effect) {
     when {
         checkers.size > 1 -> "gives double check"
         checkers.first() == move.to -> "gives check"
@@ -145,9 +148,9 @@ internal fun Renderer.readBoard(game: Game): BoardReading {
         val change = ClaimVerifier.effect(before, move) ?: return@mapNotNull null
         val label = moveLabel(before.fullmoveNumber, before.sideToMove == Side.WHITE, before.san(move))
         val who = if (before.sideToMove == pos.sideToMove) "You" else "Me"
-        "$who · $label ${effect(change, coach = pos.sideToMove.opposite)}."
+        "$who · $label ${effect(change, coach = pos.sideToMove.opposite)}.${mateDistance(change)}"
     }
-    return BoardReading(question(game), material(pos), changes)
+    return BoardReading(question(game), listOfNotNull(material(pos), drawAhead(game)).joinToString(" "), changes)
 }
 
 private fun Renderer.material(pos: Position): String {
@@ -192,6 +195,7 @@ internal fun Renderer.question(game: Game): String {
     if (Facts.mateInOneMoves(pos).isNotEmpty()) {
         return "Look at my king on ${pos.kingSquare(us.opposite)}. Which check would cut off every escape?"
     }
+    LoneKing.of(pos)?.let { return if (it.hunter == us) question(it) else lastStand(it) }
     Facts.threatenedMates(pos, us.opposite).firstOrNull()?.let { mate ->
         val source = name(pos.pieceAt(mate.from)?.type)
         return "Can my $source on ${mate.from} trap your king on ${pos.kingSquare(us)}?"
@@ -219,6 +223,7 @@ internal fun Renderer.question(game: Game): String {
         return if (owner == us) "Your passed pawn on $pawn is heading for $goal. Which piece could help it advance?"
         else "My passed pawn on $pawn is heading for $goal. Can you stop it or make a stronger threat?"
     }
+    tradeWhenAhead(game)?.let { return it }
     if (pos == Position.initial()) return "Which pawn move would occupy d4 or e4 and free a bishop?"
     val home = if (us == Side.WHITE) 0 else 7
     val development = pos.legalMoves().filter {
@@ -246,6 +251,8 @@ internal fun Renderer.idea(change: MoveEffect): String = with(change) {
     val lead = "Look at your $pieceName on ${move.from}."
     val goal = when {
         after.isCheckmate() -> "Can it deliver checkmate?"
+        LoneKing.of(before)?.hunter == side && move.promotion == null ->
+            if (piece == PieceType.KING) "How can it help to take squares from my king?" else "Where does it leave my king the fewest squares, but at least one?"
         before.isCheck() -> "How can it get you out of check?"
         Facts.threatenedMates(before, side.opposite).isNotEmpty() && Facts.mateInOneMoves(after).isEmpty() ->
             "How could it prevent mate on the next move?"

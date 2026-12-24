@@ -3,10 +3,14 @@ package ch.lkmc.chessandcocoa.coach.evidence
 
 import ch.lkmc.chessandcocoa.chess.Game
 import ch.lkmc.chessandcocoa.chess.Move
+import ch.lkmc.chessandcocoa.chess.OutcomeReason
+import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.chess.Side
 import ch.lkmc.chessandcocoa.chess.Square
+import ch.lkmc.chessandcocoa.coach.analysis.ScoreMath
 import ch.lkmc.chessandcocoa.coach.assess.ImpactKind
 import ch.lkmc.chessandcocoa.coach.assess.MoveAssessment
+import ch.lkmc.chessandcocoa.coach.assess.QualityAssessment
 import ch.lkmc.chessandcocoa.coach.assess.QualityCategory
 import ch.lkmc.chessandcocoa.coach.assess.TacticalFinding
 import ch.lkmc.chessandcocoa.coach.decide.DecisionRecord
@@ -42,7 +46,10 @@ object ClaimBuilder {
         val claims = mutableListOf<Claim>()
         val moved = listOf(MarkedSquare(assessment.move.from, SquareRole.MOVED), MarkedSquare(assessment.move.to, SquareRole.MOVED))
 
-        after.outcome()?.let { outcome -> claims += Claim.GameOver(outcome.winner, outcome.reason, assessment.side, moved) }
+        after.outcome()?.let { outcome ->
+            claims += givesDraw(parent, assessment.move, assessment.quality.bestMove, wasWinning(assessment.quality))
+                ?: Claim.GameOver(outcome.winner, outcome.reason, assessment.side, moved)
+        }
 
         assessment.tactics.forEach { finding -> tacticClaim(parent, after, assessment, finding)?.let { claims += it } }
 
@@ -57,6 +64,8 @@ object ClaimBuilder {
             decided = assessment.quality.isDecided,
             played = assessment.move,
             reply = strongReply?.reply?.takeIf { Replies.isMet(parent.current, assessment.move, assessment.quality.bestMove, it) },
+            // In a king and pawn ending the principle says for certain what the move did to the result.
+            swing = if (assessment.principle in RESULTS || after.outcome() != null) null else swing(assessment.quality),
         )
         strongReply?.let { claims += it }
         assessment.principle?.let { principle ->
@@ -80,6 +89,57 @@ object ClaimBuilder {
         }
         return claims
     }
+
+    /** A move that should have won and drew at once. The engine sees the draw, so its score for the move is zero. */
+    private fun wasWinning(quality: QualityAssessment): Boolean =
+        quality.category >= QualityCategory.MISTAKE && ScoreMath.clampedCp(quality.bestScore) >= WINNING_CP
+
+    /**
+     * What a drawing [move] did: threw a win away, or saved a game in which
+     * the player was a piece or more behind. Null when the draw is nothing
+     * special, or no draw at all.
+     */
+    internal fun givesDraw(parent: Game, move: Move, better: Move, wasWinning: Boolean): Claim.GivesDraw? {
+        val before = parent.current
+        val side = before.sideToMove
+        val after = parent.play(move)
+        val outcome = after.outcome()?.takeIf { it.winner == null } ?: return null
+        val isBehind = after.current.material(side.opposite) - after.current.material(side) >= PieceType.KNIGHT.value
+        if (!wasWinning && !isBehind) return null
+
+        val king = after.current.kingSquare(side.opposite)
+        val isStalemate = outcome.reason == OutcomeReason.STALEMATE
+        // Whatever could move before and cannot now was stopped by this move.
+        val last = if (isStalemate) before.passTurn()?.legalMoves().orEmpty() else emptyList()
+        val squares = last.map { it.to }.takeIf { last.all { move -> move.from == king } }.orEmpty()
+        val alternative = parent.play(better)
+        return Claim.GivesDraw(
+            reason = outcome.reason,
+            wasWinning = wasWinning,
+            lastSquares = squares,
+            better = before.san(better).takeIf { wasWinning && better != move && alternative.outcome() == null },
+            marks = listOf(MarkedSquare(move.to, SquareRole.MOVED)) +
+                if (isStalemate) listOf(MarkedSquare(king, SquareRole.TARGET)) + squares.map { MarkedSquare(it, SquareRole.THREAT) } else emptyList(),
+            continuation = continuation(parent, listOf(move)),
+        )
+    }
+
+    /** Clear cases only: the bands between a won game and an even one stay unnamed. */
+    private fun swing(quality: QualityAssessment): Swing? {
+        val best = ScoreMath.clampedCp(quality.bestScore)
+        val played = ScoreMath.clampedCp(quality.playedScore)
+        return when {
+            best >= WINNING_CP && played <= -WINNING_CP -> Swing.WIN_TO_LOSS
+            best >= WINNING_CP && played in -EVEN_CP..EVEN_CP -> Swing.WIN_TO_EVEN
+            best in -EVEN_CP..EVEN_CP && played <= -WINNING_CP -> Swing.EVEN_TO_LOSS
+            else -> null
+        }
+    }
+
+    /** Principles that already say what became of the result. */
+    private val RESULTS = setOf(Principle.PUSHES_PAWN_TOO_SOON, Principle.LETS_PAWN_BE_STOPPED, Principle.LETS_PAWN_THROUGH)
+    private const val WINNING_CP = 300
+    private const val EVEN_CP = 60
 
     /** The [reply] to the last move of [after], or null when it does nothing worth telling. */
     private fun strongReply(parent: Game, after: Game, reply: Reply): Claim.StrongReply? {
@@ -267,6 +327,7 @@ object ClaimBuilder {
     /** Claims considered serious enough to state first and plainly (Section 4.3). */
     fun isSerious(claim: Claim): Boolean = when (claim) {
         is Claim.AllowsMate, is Claim.AllowsForcedMate, is Claim.ExposesPiece, is Claim.AllowsTactic -> true
+        is Claim.GivesDraw -> claim.wasWinning
         is Claim.MoveQuality -> claim.category >= QualityCategory.MISTAKE
         is Claim.MissedWin -> true
         else -> false
