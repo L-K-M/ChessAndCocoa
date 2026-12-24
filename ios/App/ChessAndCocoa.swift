@@ -53,6 +53,11 @@ final class GameModel {
 
     func kept(from record: GameRecord) -> Int { Int(app.kept(gameId: record.gameId)) }
 
+    /// Positions from other games to practice the lesson of this one in.
+    func newPositions(for lesson: Lesson, in record: GameRecord) -> [PracticeCard] {
+        app.roundAbout(lesson: lesson, gameId: record.gameId)
+    }
+
     func startPractice(_ cards: [PracticeCard]) {
         guard engine == .ready, !cards.isEmpty else { return }
         practice.session.startPractice(cards: cards)

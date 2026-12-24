@@ -137,7 +137,7 @@ private fun verdict(practice: PracticeState, comparison: MoveComparison?): Strin
     practice.result == PracticeResult.SOLVED -> stringResource(R.string.practice_solved)
     practice.answerShown && comparison != null -> stringResource(R.string.practice_answer, comparison.choiceSan)
     practice.result == PracticeResult.BETTER -> stringResource(R.string.practice_better, practice.playedSan)
-    practice.result == PracticeResult.REPEATED -> stringResource(R.string.practice_repeated)
+    practice.result == PracticeResult.REPEATED -> stringResource(if (practice.card.isOwn) R.string.practice_repeated else R.string.practice_repeated_new)
     else -> stringResource(R.string.practice_missed)
 }
 

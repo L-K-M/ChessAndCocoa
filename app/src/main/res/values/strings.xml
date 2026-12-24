@@ -139,6 +139,7 @@
     <string name="practice_solved">That works.</string>
     <string name="practice_better">Better than %1$s, but there is a stronger move.</string>
     <string name="practice_repeated">That is the move from your game.</string>
+    <string name="practice_repeated_new">That is the move to improve on.</string>
     <string name="practice_missed">Not yet. There is a stronger move.</string>
     <string name="practice_answer">The stronger move was %1$s.</string>
     <string name="practice_remember">Remember:</string>
@@ -155,6 +156,10 @@
 
     <!-- Review -->
     <string name="review_title">Review</string>
+    <plurals name="review_new_positions">
+        <item quantity="one">Try it in a new position</item>
+        <item quantity="other">Try it in %d new positions</item>
+    </plurals>
     <string name="review_plans">My plans</string>
     <string name="review_lesson">What to work on</string>
     <string name="review_moments">Moments to look at</string>

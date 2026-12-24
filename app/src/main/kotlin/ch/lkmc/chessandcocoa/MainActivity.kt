@@ -129,6 +129,7 @@ internal fun App(container: AppContainer) {
             val record = state.record
             val review = remember(record) { session.review() }
             if (record != null && review != null) {
+                val newPositions = remember(record, review) { review.lesson?.let { container.newPositions.round(it.habit, record.gameId) }.orEmpty() }
                 val context = ReviewContext(
                     humanSide = record.humanSide,
                     difficulty = record.difficulty,
@@ -136,6 +137,8 @@ internal fun App(container: AppContainer) {
                     onBack = { screen = Screen.GAME },
                     onTryAgain = { ply -> session.practiceCard(ply)?.let { practice(listOf(it)) } },
                     comingBack = kept.count { it.gameId == record.gameId },
+                    newPositions = newPositions.size,
+                    onNewPositions = { practice(newPositions) },
                 )
                 ReviewScreen(review, context)
             }

@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import ch.lkmc.chessandcocoa.App
+import ch.lkmc.chessandcocoa.AppContainer
 import ch.lkmc.chessandcocoa.chess.PieceType
 import ch.lkmc.chessandcocoa.chess.Move
 import ch.lkmc.chessandcocoa.chess.Position
@@ -611,7 +613,7 @@ class ScreensTest {
         val practising = mutableStateOf(false)
         show {
             if (practising.value) GameScreen(practice, GameNavigation(onBack = { practising.value = false }))
-            else ReviewScreen(review, ReviewContext(Side.BLACK, Difficulty.STEADY, onNewGame = {}, onBack = {}, onTryAgain = {}, comingBack = cards.size))
+            else ReviewScreen(review, ReviewContext(Side.BLACK, Difficulty.STEADY, onNewGame = {}, onBack = {}, onTryAgain = {}, comingBack = cards.size, newPositions = 3))
         }
         compose.onNodeWithText("What to work on").assertIsDisplayed()
         compose.onRoot().captureRoboImage(shot("review-lesson"))
@@ -623,6 +625,31 @@ class ScreensTest {
         cards.indices.forEach { index ->
             compose.onNodeWithText("Position ${index + 1} of 3, you play Black").assertIsDisplayed()
             if (index == 1) compose.onRoot().captureRoboImage(shot("practice"))
+            compose.onNodeWithText("Skip").performClick()
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("What to work on").assertIsDisplayed()
+    }
+
+    /** From the lesson of a finished game to positions from other games, in the app as it ships, and back. */
+    @Test
+    fun aLessonCanBeTriedInNewPositions() {
+        val app = RuntimeEnvironment.getApplication()
+        GameStore(File(app.filesDir, "games")).save(beginnersGame(engineCoach(AnalystBudgets(assessNodes = 20_000))))
+        val container = AppContainer(app)
+        show { App(container) }
+        awaitText("Continue")
+        compose.onNodeWithText("Continue").performClick()
+        awaitText("You play Black")
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Resign").performClick()
+        compose.onNodeWithText("Resign").performClick()
+        compose.onNodeWithText("Review game").performClick()
+
+        compose.onNodeWithText("Try it in 3 new positions").assertIsDisplayed().performClick()
+        repeat(3) { index ->
+            compose.onNodeWithText("Position ${index + 1} of 3", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Find a better move than", substring = true).assertIsDisplayed()
             compose.onNodeWithText("Skip").performClick()
             compose.waitForIdle()
         }
