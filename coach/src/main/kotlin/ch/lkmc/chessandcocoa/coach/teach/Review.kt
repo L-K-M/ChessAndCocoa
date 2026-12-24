@@ -34,7 +34,7 @@ data class ReviewMoment(
     val text: String,
     val tone: Tone,
     val label: String,
-    val title: String? = null,
+    val idea: Idea? = null,
     /** A clear mistake with something to find, so the position is worth another try. */
     val canTryAgain: Boolean = false,
 )
@@ -70,7 +70,7 @@ object Reviews {
         val moments = explained.mapNotNull { (assessment, event) ->
             if (TeachingPolicy.priority(event.claims.first()) < MOMENT_PRIORITY) return@mapNotNull null
             assessment.ply to ReviewMoment(
-                assessment.ply, assessment.san, event.brief, event.tone, event.moveLabel, event.title,
+                assessment.ply, assessment.san, event.brief, event.tone, event.moveLabel, event.idea,
                 canTryAgain = Practice.isWorthAnotherTry(assessment, event),
             )
         }

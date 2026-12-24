@@ -161,7 +161,7 @@ private fun mainPoint(feedback: Feedback): String {
     val event = feedback.event ?: return "silent"
     val claim = event.claims.first { it !is Claim.MoveQuality || event.claims.size == 1 }
     val reply = claim as? Claim.StrongReply
-    return listOfNotNull(claim::class.simpleName, event.title ?: reply?.reply?.effect?.name, reply?.cause?.kind?.name).joinToString(" ")
+    return listOfNotNull(claim::class.simpleName, event.idea?.name ?: reply?.reply?.effect?.name, reply?.cause?.kind?.name).joinToString(" ")
 }
 
 private fun describe(feedback: Feedback): String = buildString {
@@ -169,7 +169,7 @@ private fun describe(feedback: Feedback): String = buildString {
     appendLine("${feedback.quality}  ${position.fullmoveNumber}${if (position.sideToMove.ordinal == 0) "." else "..."} ${feedback.san}   ${position.fen()}")
     appendLine("  ${feedback.event?.brief ?: "(silent)"}")
     feedback.event?.expanded?.forEach { appendLine("  + $it") }
-    feedback.event?.title?.let { appendLine("  [$it]") }
+    feedback.event?.idea?.name?.let { appendLine("  [$it]") }
     feedback.event?.nextTime?.let { appendLine("  > $it") }
     // The evidence behind each claim, for checking the words against it, then the analyst's lines.
     feedback.event?.claims?.mapNotNull { it.continuation }?.distinct()?.forEach { appendLine("  = ${it.fromPly - feedback.before.ply} ${it.sans.joinToString(" ")}") }

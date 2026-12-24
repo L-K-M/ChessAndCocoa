@@ -83,6 +83,9 @@
     <string name="capture_possible">Can be taken after moving</string>
     <string name="feedback_show_why">Show me why</string>
     <string name="feedback_next_time">Next time:</string>
+    <!-- Read by TalkBack. %1$s is the name of an idea, such as "Fork". -->
+    <string name="idea_explain">explain “%1$s”</string>
+    <string name="idea_close">close the explanation</string>
     <string name="feedback_hide">Hide</string>
     <string name="feedback_show">Show</string>
     <string name="action_hint">Hint</string>

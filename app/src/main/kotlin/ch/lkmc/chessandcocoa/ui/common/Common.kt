@@ -2,13 +2,17 @@
 package ch.lkmc.chessandcocoa.ui.common
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -20,13 +24,19 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import ch.lkmc.chessandcocoa.R
+import ch.lkmc.chessandcocoa.coach.teach.Idea
 import ch.lkmc.chessandcocoa.coach.teach.Tone
 import ch.lkmc.chessandcocoa.ui.theme.Space
 import ch.lkmc.chessandcocoa.ui.theme.TABULAR_FIGURES
@@ -92,17 +102,60 @@ fun NotationChip(text: String, container: Color, content: Color, modifier: Modif
     }
 }
 
-/** A move and, when it has one, the usual name of the idea behind it: "14... Bc2" and "Discovered attack". */
+/**
+ * A move and, when it has one, the usual name of the idea behind it:
+ * "14... Bc2" and "Discovered attack". Tapping the name calls [onExplain];
+ * [IdeaMeaning] belongs below the heading while [explained].
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MoveHeading(label: String, title: String?, tone: Tone, modifier: Modifier = Modifier) {
+fun MoveHeading(label: String, idea: Idea?, tone: Tone, explained: Boolean, onExplain: () -> Unit, modifier: Modifier = Modifier) {
     val (container, content) = toneColors(tone)
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         if (label.isNotEmpty()) NotationChip(label, container, content, Modifier.align(Alignment.CenterVertically))
-        title?.let {
-            Text(it, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() })
+        idea?.let {
+            val centered = Modifier.align(Alignment.CenterVertically)
+            if (it.meaning == null) {
+                Text(it.name, style = MaterialTheme.typography.titleSmall, modifier = centered.semantics { heading() })
+            } else {
+                IdeaName(it.name, explained, onExplain, centered)
+            }
         }
     }
+}
+
+@Composable
+private fun IdeaName(name: String, explained: Boolean, onExplain: () -> Unit, modifier: Modifier) {
+    val action = if (explained) stringResource(R.string.idea_close) else stringResource(R.string.idea_explain, name)
+    Row(
+        modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClickLabel = action, role = Role.Button, onClick = onExplain)
+            .heightIn(min = Space.touchTarget)
+            .padding(horizontal = Space.xs)
+            .semantics { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, style = MaterialTheme.typography.titleSmall)
+        Icon(
+            painterResource(R.drawable.ic_help),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = Space.xs).size(HELP_ICON),
+        )
+    }
+}
+
+/** What the name in a [MoveHeading] stands for. */
+@Composable
+fun IdeaMeaning(idea: Idea?, modifier: Modifier = Modifier) {
+    val meaning = idea?.meaning ?: return
+    Text(
+        meaning,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 /** Pill colours for a teaching point's tone. The tone is a second channel only: the words carry the meaning. */
@@ -112,3 +165,5 @@ fun toneColors(tone: Tone): Pair<Color, Color> = when (tone) {
     Tone.ENCOURAGING -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
     Tone.CALM -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface
 }
+
+private val HELP_ICON = 18.dp

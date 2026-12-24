@@ -28,6 +28,8 @@
 - Explain draws that throw a win away, by stalemate or by repetition, and
   bring them back for practice. In a king and pawn ending the note says
   for certain whether the game is still won, and names the opposition.
+- Explain chess words when you ask. Tap the name of an idea, such as
+  "Fork" or "Bad trade", to read what it means.
 - Say what a mistake did to the game: "You were winning, and now the game
   is about even."
 - Put a lost piece before a checkmate that was many moves away.

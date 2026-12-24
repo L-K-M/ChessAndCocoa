@@ -6,6 +6,8 @@ struct ReviewScreen: View {
     let model: GameModel
     @Environment(\.dismiss) private var dismiss
     @State private var review: GameReview?
+    /// The move whose idea is being explained.
+    @State private var explained: Int32?
 
     var body: some View {
         ScrollView {
@@ -33,7 +35,9 @@ struct ReviewScreen: View {
                     if !review.moments.isEmpty {
                         heading("Moments to look at")
                         ForEach(review.moments, id: \.ply) { moment in
-                            MoveHeading(label: moment.label, title: moment.title, tone: moment.tone)
+                            MoveHeading(label: moment.label, idea: moment.idea, tone: moment.tone,
+                                        explained: Binding(get: { explained == moment.ply }, set: { explained = $0 ? moment.ply : nil }))
+                            if explained == moment.ply { IdeaMeaning(idea: moment.idea) }
                             Text(moment.text)
                             if moment.canTryAgain {
                                 Button("Try Again", systemImage: "arrow.uturn.backward") {

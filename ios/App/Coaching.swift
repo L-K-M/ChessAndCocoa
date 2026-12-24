@@ -30,11 +30,13 @@ struct Notation: View {
     }
 }
 
-/// A move and, when it has one, the usual name of the idea behind it.
+/// A move and, when it has one, the usual name of the idea behind it. Tapping the name asks what it means;
+/// `IdeaMeaning` belongs below the heading while it is `explained`.
 struct MoveHeading: View {
     let label: String
-    let title: String?
+    let idea: Idea?
     let tone: Tone
+    @Binding var explained: Bool
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -45,7 +47,26 @@ struct MoveHeading: View {
 
     @ViewBuilder private var parts: some View {
         Notation(label: label, tone: tone)
-        if let title { Text(title).bold().accessibilityAddTraits(.isHeader) }
+        if let idea, idea.meaning != nil {
+            Button { explained.toggle() } label: {
+                HStack(spacing: 5) {
+                    Text(idea.name).bold()
+                    Image(systemName: "questionmark.circle").foregroundStyle(Color.muted).accessibilityHidden(true)
+                }.frame(minHeight: 44).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityAddTraits(.isHeader)
+                .accessibilityHint(explained ? "Closes the explanation" : "Explains the word")
+        } else if let idea {
+            Text(idea.name).bold().accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+/// What the name in a `MoveHeading` stands for.
+struct IdeaMeaning: View {
+    let idea: Idea?
+
+    var body: some View {
+        if let meaning = idea?.meaning { Text(meaning).font(.reading(16)).foregroundStyle(Color.muted) }
     }
 }
 
@@ -69,6 +90,8 @@ struct CoachPanel: View {
     let compare: () -> Void
     let pieces: [String: String]
     @Binding var hidden: Bool
+    /// The note whose idea is being explained.
+    @State private var explained: String?
     let show: (TeachingEvent) -> Void
 
     var body: some View {
@@ -152,6 +175,7 @@ struct CoachPanel: View {
                 }
                 ForEach(state.events, id: \.id) { event in
                     if event.id != first.id { heading(event) }
+                    if !hidden, explained == event.id { IdeaMeaning(idea: event.idea) }
                     if !hidden { note(event) }
                 }
             }.padding(.horizontal, 14).padding(.vertical, 8)
@@ -175,7 +199,8 @@ struct CoachPanel: View {
 
     /// The name of the idea would give away what "Hide" is meant to hide.
     private func heading(_ event: TeachingEvent) -> some View {
-        MoveHeading(label: event.moveLabel, title: hidden ? nil : event.title, tone: event.tone)
+        MoveHeading(label: event.moveLabel, idea: hidden ? nil : event.idea, tone: event.tone,
+                    explained: Binding(get: { explained == event.id }, set: { explained = $0 ? event.id : nil }))
     }
 
     private var hideButton: some View {
@@ -304,6 +329,7 @@ struct ExamplePanel: View {
 }
 
 struct EvidencePanel: View {
+    @State private var explained = false
     let event: TeachingEvent
     let line: EvidenceLine
     let replay: Replay
@@ -311,7 +337,8 @@ struct EvidencePanel: View {
     let choose: (EvidenceLine) -> Void
 
     var body: some View {
-        MoveHeading(label: event.moveLabel, title: event.title, tone: event.tone)
+        MoveHeading(label: event.moveLabel, idea: event.idea, tone: event.tone, explained: $explained)
+        if explained { IdeaMeaning(idea: event.idea) }
         Text(event.brief)
         if event.alternative != nil {
             Picker("Line", selection: Binding(get: { line }, set: choose)) {

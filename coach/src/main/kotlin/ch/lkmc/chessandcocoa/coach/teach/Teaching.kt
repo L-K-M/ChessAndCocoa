@@ -11,7 +11,7 @@ import ch.lkmc.chessandcocoa.coach.evidence.MarkedSquare
 import ch.lkmc.chessandcocoa.coach.render.NumberDetail
 import ch.lkmc.chessandcocoa.coach.render.Renderer
 import ch.lkmc.chessandcocoa.coach.render.advice
-import ch.lkmc.chessandcocoa.coach.render.title
+import ch.lkmc.chessandcocoa.coach.render.idea
 import ch.lkmc.chessandcocoa.coach.tactics.ReplyEffect
 import kotlinx.serialization.Serializable
 
@@ -60,6 +60,10 @@ data class ExperiencePreferences(
     }
 }
 
+/** An idea with a usual [name]. The [meaning] is for a player who asks what the word stands for (concept Section 4.6). */
+@Serializable
+data class Idea(val name: String, val meaning: String?)
+
 @Serializable
 enum class Tone { CALM, SERIOUS, ENCOURAGING }
 
@@ -84,8 +88,8 @@ data class TeachingEvent(
     /** What to do differently next time, when the move was a mistake with a cure. */
     val habit: Habit? = null,
 ) {
-    /** The usual name of the idea behind the main point, such as "Fork". */
-    val title: String? get() = claims.firstOrNull()?.let(Renderer::title)
+    /** The idea behind the main point, such as a fork. */
+    val idea: Idea? get() = claims.firstOrNull()?.let(Renderer::idea)
 
     val nextTime: String? get() = habit?.let(Renderer::advice)
 }
