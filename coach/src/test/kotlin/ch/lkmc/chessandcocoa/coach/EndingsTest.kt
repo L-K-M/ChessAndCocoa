@@ -148,7 +148,7 @@ class EndingsTest {
             best = "Qc5+ Kf6 Qd6+ Kg7 Ke2 Kg8 Ke3 Kg7 Kf4 Kg8 Kf5 Kg7 Qd7+ Kf8 Kf6 Kg8 Qg7#" to Score.Mate(9),
         )
         assertTrue(told.event.brief.startsWith("That lets me take your queen on f4 with Kxf4"), told.event.brief)
-        assertEquals("Unguarded piece", told.event.title)
+        assertEquals("Unguarded piece", told.event.idea?.name)
         assertTrue(told.event.expanded.none { "checkmate in 9" in it }, "${told.event.expanded}")
         // Within three moves the checkmate stays the point.
         val near = judge("k7/8/1K6/8/8/8/8/2Q5 w - - 0 1", played = "Qc7" to Score.Centipawns(0), best = "Qc8#" to Score.Mate(1))

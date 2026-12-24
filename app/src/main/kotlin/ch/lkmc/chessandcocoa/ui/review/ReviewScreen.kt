@@ -34,6 +34,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +57,7 @@ import ch.lkmc.chessandcocoa.coach.teach.EpisodeSummary
 import ch.lkmc.chessandcocoa.coach.teach.GameReview
 import ch.lkmc.chessandcocoa.coach.teach.ReviewMoment
 import ch.lkmc.chessandcocoa.coach.teach.Tone
+import ch.lkmc.chessandcocoa.ui.common.IdeaMeaning
 import ch.lkmc.chessandcocoa.ui.common.MoveHeading
 import ch.lkmc.chessandcocoa.ui.common.NotationChip
 import ch.lkmc.chessandcocoa.ui.common.ScreenTopBar
@@ -180,13 +185,17 @@ private fun Result(review: GameReview, context: ReviewContext) {
 /** One moment on a quiet timeline: a dot on a rail, the move, what it meant. */
 @Composable
 private fun Moment(moment: ReviewMoment, last: Boolean, onTryAgain: (() -> Unit)?) {
+    var explained by rememberSaveable(moment.ply) { mutableStateOf(false) }
+    // The dot sits beside the move, whose line is as tall as a touch target when the idea can be explained.
+    val dotTop = if (moment.idea?.meaning != null) (Space.touchTarget - DOT_SIZE) / 2 else Space.s
     Row(Modifier.height(IntrinsicSize.Min)) {
         Box(Modifier.width(RAIL_WIDTH).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-            if (!last) Box(Modifier.padding(top = Space.l).width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
-            Box(Modifier.padding(top = Space.s).size(10.dp).clip(CircleShape).background(dotColor(moment.tone)))
+            if (!last) Box(Modifier.padding(top = dotTop + DOT_SIZE / 2).width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+            Box(Modifier.padding(top = dotTop).size(DOT_SIZE).clip(CircleShape).background(dotColor(moment.tone)))
         }
         Column(Modifier.padding(start = Space.s, bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            MoveHeading(moment.label, moment.title, moment.tone)
+            MoveHeading(moment.label, moment.idea, moment.tone, explained, { explained = !explained })
+            if (explained) IdeaMeaning(moment.idea)
             Text(moment.text, style = MaterialTheme.typography.bodyLarge)
             onTryAgain?.let {
                 TextButton(onClick = it, contentPadding = PaddingValues(end = Space.l), modifier = Modifier.heightIn(min = Space.touchTarget)) {
@@ -268,3 +277,4 @@ private fun statusLabel(status: PlanStatus): Int = when (status) {
 }
 
 private val RAIL_WIDTH = 16.dp
+private val DOT_SIZE = 10.dp

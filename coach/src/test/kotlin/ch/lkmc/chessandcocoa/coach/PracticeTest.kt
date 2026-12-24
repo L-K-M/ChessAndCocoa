@@ -187,7 +187,7 @@ class PracticeTest {
         assertEquals(PracticeResult.SOLVED, solved.result)
         assertEquals("f3 guards your pawn on e4, so dxe4 no longer works.", solved.event?.brief)
         assertEquals(Tone.ENCOURAGING, solved.event?.tone)
-        assertNull(solved.event?.title, "a move that stops a tactic is not that tactic")
+        assertNull(solved.event?.idea?.name, "a move that stops a tactic is not that tactic")
         assertEquals("After each move of mine, look first at what it attacks.", solved.advice)
         // The proof is what happens when I try it anyway.
         assertEquals(listOf("f3", "dxe4", "fxe4"), solved.event?.evidence?.sans)
@@ -278,7 +278,7 @@ class PracticeTest {
             tried = "Qa7 R8c2 Qg1 Rxe2 Rxc1 Qxb2" to cp(0), retry = "Qf1+ Qg1 Rxe1 Rxe1 Qf6 b3 Qb2 Qa7",
         )
         assertEquals("Qa7 is better than Qe4, which allowed checkmate. If I try Qf1+ now, you can block the check with Qg1.", check.event.brief)
-        assertNull(check.event.title, "a mate that no longer works is not the point")
+        assertNull(check.event.idea?.name, "a mate that no longer works is not the point")
     }
 
     @Test
@@ -300,7 +300,7 @@ class PracticeTest {
             mistake = "Rxg6 Qxh4+ Kg1 Qxh7 Rf6 Kxe7" to cp(-868), best = "Nf6+ Kf7 e8=Q+ Kg7 Qe7+ Kh6 Qf8#" to Score.Mate(4),
         )
         assertEquals("You found checkmate in 4.", mate.event.brief)
-        assertEquals("Checkmate", mate.event.title)
+        assertEquals("Checkmate", mate.event.idea?.name)
         assertEquals("Nf6+ Kf7 e8=Q+ Kg7 Qe7+ Kh6 Qf8#", mate.shown)
 
         val pawn = solve(

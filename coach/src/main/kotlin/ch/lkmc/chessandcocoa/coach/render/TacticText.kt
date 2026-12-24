@@ -20,13 +20,14 @@ import ch.lkmc.chessandcocoa.coach.tactics.RemedyKind
 import ch.lkmc.chessandcocoa.coach.tactics.ReplyEffect
 import ch.lkmc.chessandcocoa.coach.tactics.Tactic
 import ch.lkmc.chessandcocoa.coach.teach.Habit
+import ch.lkmc.chessandcocoa.coach.teach.Idea
 
 /** The usual name of the idea behind [claim], so a player can recognise it next time; null when it has none. */
-internal fun Renderer.title(claim: Claim): String? = when {
+internal fun Renderer.idea(claim: Claim): Idea? = when {
     // Taking back is routine. The name belongs to what follows it, if anything does.
     claim is Claim.MissedWin && claim.takesBack && claim.tactic?.isDirect == true -> null
-    claim is Claim.ExposesPiece && claim.reason?.cause?.kind == CauseKind.BAD_CAPTURE -> title(Motif.CHEAPER_ATTACKER)
-    else -> motif(claim)?.let(::title)
+    claim is Claim.ExposesPiece && claim.reason?.cause?.kind == CauseKind.BAD_CAPTURE -> idea(Motif.CHEAPER_ATTACKER)
+    else -> motif(claim)?.let(::idea)
 }
 
 internal fun Renderer.motif(claim: Claim): Motif? = when (claim) {
@@ -40,23 +41,38 @@ internal fun Renderer.motif(claim: Claim): Motif? = when (claim) {
     else -> null
 }
 
-private fun title(motif: Motif): String? = when (motif) {
-    Motif.MATE -> "Checkmate"
-    Motif.BACK_RANK_MATE -> "Back-rank mate"
-    Motif.SMOTHERED_MATE -> "Smothered mate"
-    Motif.HANGING -> "Unguarded piece"
-    Motif.CHEAPER_ATTACKER -> "Bad trade"
-    Motif.OUTNUMBERED -> "Not enough guards"
-    Motif.PINNED_GUARD, Motif.PIN -> "Pin"
-    Motif.FORK -> "Fork"
-    Motif.MATE_THREAT, Motif.CHECK_FIRST -> "Double threat"
-    Motif.SKEWER -> "Skewer"
-    Motif.DISCOVERED_ATTACK -> "Discovered attack"
-    Motif.REMOVED_GUARD -> "Removing the guard"
-    Motif.OVERLOADED_GUARD -> "Overloaded guard"
-    Motif.DEFLECTION -> "Deflection"
-    Motif.TRAPPED_PIECE -> "Trapped piece"
-    Motif.PROMOTION -> "Promotion"
+private fun idea(motif: Motif): Idea? = when (motif) {
+    Motif.MATE -> Idea("Checkmate", null)
+    Motif.BACK_RANK_MATE -> Idea(
+        "Back-rank mate",
+        "A king is shut in on its own back row, mostly by its own pawns, and a rook or queen gives check along that row. A free square in front of the king usually prevents it.",
+    )
+    Motif.SMOTHERED_MATE -> Idea(
+        "Smothered mate",
+        "A knight gives check, and the king can’t move because its own pieces stand all around it.",
+    )
+    Motif.HANGING -> Idea("Unguarded piece", "Nothing protects the piece, so taking it costs nothing. Players also say that the piece is hanging.")
+    Motif.CHEAPER_ATTACKER -> Idea(
+        "Bad trade",
+        "One side gives up more than it gets. Count roughly: a pawn is worth 1, a knight or bishop 3, a rook 5 and a queen 9.",
+    )
+    Motif.OUTNUMBERED -> Idea(
+        "Not enough guards",
+        "Count the pieces that attack a square and the pieces that guard it. When there are more attackers, the guards run out first.",
+    )
+    Motif.PINNED_GUARD, Motif.PIN -> Idea(
+        "Pin",
+        "A piece can’t move, or shouldn’t, because something more valuable stands behind it on the same line. A pinned piece is often no real guard either.",
+    )
+    Motif.FORK -> Idea("Fork", "One piece attacks two or more others at once. Usually only one of them can be saved in time.")
+    Motif.MATE_THREAT, Motif.CHECK_FIRST -> Idea("Double threat", "One move makes two threats at once. Usually only one of them can be answered in time.")
+    Motif.SKEWER -> Idea("Skewer", "Two pieces stand on one line, the more valuable one in front. When it moves away, the one behind it can be taken.")
+    Motif.DISCOVERED_ATTACK -> Idea("Discovered attack", "A piece moves out of the way and opens a line for the piece behind it. Both can make a threat with the same move.")
+    Motif.REMOVED_GUARD -> Idea("Removing the guard", "First the guard is taken, then the piece that it was protecting.")
+    Motif.OVERLOADED_GUARD -> Idea("Overloaded guard", "One piece has to guard two things. When it deals with one of them, the other is left without a guard.")
+    Motif.DEFLECTION -> Idea("Deflection", "A piece is forced or tempted away from the place where it was needed.")
+    Motif.TRAPPED_PIECE -> Idea("Trapped piece", "A piece is attacked and has no safe square to go to. This happens most often near the edge or behind its own pawns.")
+    Motif.PROMOTION -> Idea("Promotion", "A pawn that reaches the far side of the board becomes another piece, nearly always a queen.")
     Motif.COMBINATION -> null
 }
 

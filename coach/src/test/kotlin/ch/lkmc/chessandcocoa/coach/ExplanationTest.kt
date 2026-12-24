@@ -399,7 +399,7 @@ class ExplanationTest {
             best = "h6 c3 bxc3 bxc3 Kg8 c2 h7 c1=Q h8=Q Qc4+ Kh7 Qh4+", bestAt = -21,
         )
         assertEquals("That lets my pawn on c4 promote: c3 Kf8 c2 Ke8 c1=Q.", short.event.brief)
-        assertEquals("Promotion", short.event.title)
+        assertEquals("Promotion", short.event.idea?.name)
 
         val long = explain(
             "8/5p2/8/8/8/1K2k3/1P6/8 w - - 1 42",
@@ -536,7 +536,7 @@ class ExplanationTest {
             played = "O-O Qxd3 Qf6 Qd2 h6 Be2", at = -456, best = "Rxc4 Be3 Rc8 Ne4 O-O Nbd2", bestAt = 847, opponentPlayed = "Qxc4",
         )
         assertEquals("You could have recaptured: Rxc4 takes my queen on c4.", told.event.brief)
-        assertNull(told.event.title, "taking back has no name of its own")
+        assertNull(told.event.idea?.name, "taking back has no name of its own")
 
         // The knight that takes back uncovers the rook in the corner.
         explain(
@@ -856,7 +856,7 @@ class ExplanationTest {
             played = "Nxf7 Nc6 Nxh8 Ne5 Re1 d6", at = 970, best = "Nxf7 Nc6 Nxh8 Ne5 Re1 d6", bestAt = 970,
         )
         assertEquals("My rook on h8 is attacked and has no safe square. That wins you a rook and a pawn.", trap.event.brief)
-        assertEquals("Trapped piece", trap.event.title)
+        assertEquals("Trapped piece", trap.event.idea?.name)
         assertNull(trap.event.habit)
 
         // White has just taken a knight on c6: taking back is routine.
@@ -930,7 +930,7 @@ class ExplanationTest {
 
         val restored = json.decodeFromString(TeachingEvent.serializer(), saved)
         assertEquals(old, restored)
-        assertNull(restored.title)
+        assertNull(restored.idea?.name)
         assertNull(restored.nextTime)
         assertEquals("That move left your rook on b2 undefended. I can take it with Rxb2.", ch.lkmc.chessandcocoa.coach.render.Renderer.render(exposed.copy(reason = null)))
     }
@@ -941,7 +941,9 @@ class ExplanationTest {
 
         fun reads(brief: String, title: String, habit: Habit) {
             assertEquals(brief, event.brief)
-            assertEquals(title, event.title)
+            assertEquals(title, event.idea?.name)
+            // Checkmate is the one word every player knows.
+            assertEquals(title != "Checkmate", event.idea?.meaning != null, title)
             assertEquals(habit, event.habit)
         }
     }

@@ -676,9 +676,20 @@ class ScreensTest {
         assertTrue(session.state.value.record!!.ply >= 4, "moves were not played: ${session.state.value.moves}")
         compose.onRoot().captureRoboImage(shot("game"))
 
+        // The name of the idea explains itself on request, and goes back to being a name.
+        val meaning = "One side gives up more than it gets. Count roughly: a pawn is worth 1, a knight or bishop 3, a rook 5 and a queen 9."
+        compose.onNodeWithText(meaning).assertDoesNotExist()
+        compose.onNodeWithText("Bad trade").performClick()
+        compose.onNodeWithText(meaning).assertIsDisplayed()
+        compose.onRoot().captureRoboImage(shot("idea-explained"))
+        compose.onNodeWithText("Bad trade").performClick()
+        compose.onNodeWithText(meaning).assertDoesNotExist()
+
         review.value = session.review()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage(shot("review"))
+        compose.onNodeWithText("Bad trade").performClick()
+        compose.onNodeWithText(meaning).assertIsDisplayed()
     }
 
     @Test
