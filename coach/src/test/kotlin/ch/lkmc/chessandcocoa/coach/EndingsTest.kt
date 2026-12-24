@@ -131,6 +131,16 @@ class EndingsTest {
     }
 
     @Test
+    fun aDrawIsALessonFromTheScoreThatCountsAsWinning() = runBlocking {
+        val told = judge(
+            "k7/8/8/1Q6/8/8/8/4K3 w - - 0 1",
+            played = "Qb6" to Score.Centipawns(0), best = "Ke2 Ka7 Kd3 Ka8" to Score.Centipawns(350),
+        )
+        assertTrue("You were winning." in told.event.brief, told.event.brief)
+        assertEquals(Habit.LEAVE_A_MOVE, told.event.habit)
+    }
+
+    @Test
     fun aLostQueenComesBeforeADistantCheckmate() = runBlocking {
         val told = judge(
             "8/8/8/4k3/8/8/8/2Q1K3 w - - 0 1",

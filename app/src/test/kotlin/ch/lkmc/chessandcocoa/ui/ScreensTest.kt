@@ -747,6 +747,7 @@ class ScreensTest {
         show { GameScreen(session, navigation()) }
         compose.waitUntil(TIMEOUT) { session.state.value.phase == Phase.HUMAN_TURN }
         val opening = assertNotNull(session.state.value.reading)
+        awaitText(opening.question)
         compose.onNodeWithText(opening.question).assertIsDisplayed()
         compose.onNodeWithContentDescription("e2, white pawn").performClick()
         compose.onNodeWithContentDescription("e4, empty").performClick()
@@ -755,6 +756,7 @@ class ScreensTest {
         val reading = assertNotNull(state.reading)
         assertEquals(2, reading.changes.size)
         assertTrue("bishop on f1" in reading.changes.first())
+        awaitText(reading.changes.last())
         reading.changes.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
         assertTrue(!state.record!!.assistedAt(2))
         compose.onNodeWithText("scored similarly", substring = true).assertIsDisplayed()
@@ -797,6 +799,7 @@ class ScreensTest {
         show(Appearance.EVENING, fontScale = LARGEST_FONT) { GameScreen(session, navigation()) }
         compose.waitUntil(TIMEOUT) { session.state.value.phase == Phase.HUMAN_TURN }
         val reading = assertNotNull(session.state.value.reading)
+        awaitText(reading.question)
         compose.onNodeWithText(reading.question).assertIsDisplayed()
         compose.onRoot().captureRoboImage(shot("position-compact"))
         compose.onNodeWithText(reading.material).performScrollTo().assertIsDisplayed()
@@ -970,6 +973,9 @@ class ScreensTest {
         val side = if (piece.side == Side.WHITE) "white" else "black"
         return "${square.name}, $side ${Renderer.name(piece.type)}"
     }
+
+    /** The session can be a step ahead of the screen, which still has to draw what a test has just read from it. */
+    private fun awaitText(text: String) = compose.waitUntil(TIMEOUT) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     private fun engineCoach(budgets: AnalystBudgets = AnalystBudgets()): Coach {
         val binary = File(System.getProperty("stockfish.path") ?: "")

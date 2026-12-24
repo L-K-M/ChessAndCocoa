@@ -92,7 +92,7 @@ object ClaimBuilder {
 
     /** A move that should have won and drew at once. The engine sees the draw, so its score for the move is zero. */
     private fun wasWinning(quality: QualityAssessment): Boolean =
-        quality.category >= QualityCategory.MISTAKE && ScoreMath.clampedCp(quality.bestScore) >= ScoreMath.DECIDED_CP
+        quality.category >= QualityCategory.MISTAKE && ScoreMath.clampedCp(quality.bestScore) >= WINNING_CP
 
     /**
      * What a drawing [move] did: threw a win away, or saved a game in which

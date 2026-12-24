@@ -160,8 +160,10 @@ class MoveAssessor(private val searcher: Searcher, private val budgets: AnalystB
     /** The strong reply to [move]. One that is expected after the best move as well, and works there too, is no reason against this one. */
     private fun tellingReply(before: Position, move: Move, lines: Variations): Reply? {
         val reply = Replies.read(before.play(move), lines.played.drop(1)) ?: return null
+        val strike = reply.line.first()
         val better = lines.best.first()
-        val isSharedByBest = lines.best.getOrNull(1) == reply.line.first() &&
+        val isSharedByBest = lines.best.getOrNull(1) == strike &&
+            before.play(better).capturedPiece(strike)?.type == before.play(move).capturedPiece(strike)?.type &&
             Replies.fate(before, move, better, reply) == null && Reasons.cause(before, move, reply) == null
         return reply.takeUnless { isSharedByBest }
     }
