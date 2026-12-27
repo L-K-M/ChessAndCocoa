@@ -39,6 +39,15 @@ class SeeTest {
     }
 
     @Test
+    fun xRayRevealedByRecapture() {
+        // Rxe5 is answered by Re2xe5, which uncovers the e1 rook behind it:
+        // +100 - 500 + 500.
+        assertEquals(100, see("6k1/8/8/R3p3/8/8/4r3/4R1K1 w - - 0 1", "a5e5"))
+        // Without the e1 rook the recapture wins the exchange: 100 - 500.
+        assertEquals(-400, see("6k1/8/8/R3p3/8/8/4r3/6K1 w - - 0 1", "a5e5"))
+    }
+
+    @Test
     fun kingCapturesOnlyLast() {
         // Nxa3 wins the rook; Ka2 may not recapture because the a8 rook
         // still covers a3.
@@ -61,6 +70,37 @@ class SeeTest {
         assertEquals(400, see("1rr3k1/3P4/8/8/8/8/8/4K3 w - - 0 1", "d7c8q"))
         // Undefended: 500 + 800.
         assertEquals(1300, see("2r3k1/3P4/8/8/8/8/8/4K3 w - - 0 1", "d7c8q"))
+    }
+
+    @Test
+    fun recapturePromotes() {
+        // Bxb1 axb1=Q gains a rook but loses a bishop and 800 to the promotion.
+        assertEquals(-600, see("3k4/8/6B1/8/8/6K1/p7/1r6 w - - 0 1", "g6b1"))
+    }
+
+    @Test
+    fun absolutelyPinnedKnightCannotRecapture() {
+        // Qxd5 wins the rook. Moving the e7 knight would expose its king to Re1.
+        assertEquals(500, see("4k3/4n3/8/Q2r4/8/8/8/4R1K1 w - - 0 1", "a5d5"))
+    }
+
+    @Test
+    fun recaptureMustAnswerDiscoveredCheck() {
+        val before = Position.fromFen("r3kb1r/1pp2pp1/p1p3qp/4p3/4P1bN/2NP4/PPP1QPK1/R1B2R2 b kq - 5 13")
+        val capture = Move.parseUci("g4e2")
+        val after = before.play(capture)
+        // The c3 knight attacks e2, but taking the bishop would leave the king in check.
+        assertEquals(listOf(Move.parseUci("h4g6")), after.legalMoves().filter(after::isCapture))
+        assertEquals(900, before.see(capture))
+    }
+
+    @Test
+    fun movingTheKingKeepsTheQueenFreeToRecapture() {
+        val before = Position.fromFen("8/1p3p1k/2p3pp/P2q4/6Q1/3r3P/8/R4R1K w - - 4 44")
+        val take = Move.parseUci("d3h3")
+        // Qg2 pins the queen to Kh1. After Kg1 instead, Rxh3 loses to Qxh3.
+        assertEquals(100, before.play(Move.parseUci("g4g2")).see(take))
+        assertEquals(-400, before.play(Move.parseUci("h1g1")).see(take))
     }
 
     @Test

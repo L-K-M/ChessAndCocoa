@@ -620,9 +620,11 @@ class ExplanationTest {
             played = "Bxh3 Rxg7+ Kxg7 Qxh4 Nxc1 Rxc1", at = -794, best = "Qxg3+ Qxg3 Nxg3 Kxg3 Be6 a5", bestAt = 624,
         )
         assertEquals(listOf("You could have won a rook for a knight: Qxg3+ Qxg3 Nxg3 Kxg3."), missed.event.expanded)
-        // The knight on c3 guards e2, but my queen gives check as well.
+        // The knight on c3 cannot recapture on e2 through the check from g6.
+        // White takes the checking queen instead, so the lasting gain is on f1.
         assertEquals(
-            "Moving your knight opened the line to your queen on e2. I can take it with Bxe2+, and the check stops you from recapturing.",
+            "That lets me play Bxe2+: moving the bishop uncovers a check from my queen on g6, and your rook on f1 falls next. " +
+                "That wins me a rook for a bishop. Your knight was standing in the way until it moved. Rh1 would have kept your rook safe.",
             brief(
                 "r3kb1r/1pp2pp1/p1p3qp/4p3/4P1b1/2NP1N2/PPP1QPK1/R1B2R2 w kq - 4 13",
                 played = "Nh4 Bxe2+ Nxg6 Bxf1+ Kxf1 fxg6", at = -625, best = "Rh1 Bd7+", bestAt = 158,
@@ -631,7 +633,7 @@ class ExplanationTest {
         // On g2 the queen still looks at h3.
         assertEquals(
             "That lets me play Rxh3+ Kg1 and then Qd4+: my queen attacks your king and your rook on a1 at once. That wins me a rook and a pawn. " +
-                "On g2 your queen is pinned to your king, so it no longer guards your pawn on h3.",
+                "On g2 your queen is pinned to your king, so it no longer guards your pawn on h3. Kg1 would have kept your pawn on h3 guarded.",
             brief(
                 "8/1p3p1k/2p3pp/P2q4/6Q1/3r3P/8/R4R1K w - - 4 44",
                 played = "Qg2 Rxh3+ Kg1 Qd4+ Rf2 Qxa1+", at = -694, best = "Kg1 f5", bestAt = 281,
