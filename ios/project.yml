@@ -49,8 +49,8 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: Chess & Cocoa
-        CFBundleShortVersionString: 0.2.2
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: 0.3.0
+        CFBundleVersion: "2"
         UIAppFonts: [atkinson.ttf, fraunces_semibold.ttf]
         UILaunchScreen:
           UIColorName: Paper
