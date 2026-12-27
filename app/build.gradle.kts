@@ -211,6 +211,9 @@ dependencies {
 // Engine-backed UI tests use the host Stockfish (scripts/build-stockfish-host.sh)
 // and skip themselves without it; screenshots land in docs/screenshots/.
 tasks.withType<Test>().configureEach {
+    // Use Maven Central's canonical host for Robolectric's runtime downloads.
+    // Its default repo1.maven.org host has failed with HTTP errors on CI runners.
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     systemProperty("stockfish.path", rootProject.file("build/stockfish-host/stockfish").absolutePath)
     systemProperty("screenshots.dir", rootProject.file("docs/screenshots").absolutePath)
 }
