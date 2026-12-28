@@ -66,6 +66,25 @@ class GameTest {
     }
 
     @Test
+    fun repetitionDependsOnWhetherEnPassantIsLegal() {
+        // After ...c5, bxc6 would expose the white king to a rook on h5.
+        // Put that rook on h4 instead and the same capture is legal.
+        val pinned = Game.new("6n1/8/8/KPp4r/8/8/8/6Nk w - c6 0 20")
+        val free = Game.new("6n1/8/8/KPp5/7r/8/8/6Nk w - c6 0 20")
+        val cycle = arrayOf("g1f3", "g8f6", "f3g1", "f6g8")
+        val draw = GameOutcome(null, OutcomeReason.THREEFOLD_REPETITION)
+
+        // The pinned pawn never had a capture to lose. Its starting position counts.
+        assertEquals(draw, play(pinned, *cycle, *cycle).outcome())
+
+        // With a legal capture, the first knight move gives up that right.
+        // The first position to occur three times is the one after Nf3.
+        val returned = play(free, *cycle, *cycle)
+        assertNull(returned.outcome())
+        assertEquals(draw, play(returned, "g1f3").outcome())
+    }
+
+    @Test
     fun fiftyMoveRule() {
         var game = Game.new("r3k2r/8/8/8/8/8/8/R3K2R w - - 96 40")
         game = play(game, "a1a2", "a8a7", "a2a1", "a7a8")
