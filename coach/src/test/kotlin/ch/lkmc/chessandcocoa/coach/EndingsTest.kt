@@ -157,6 +157,24 @@ class EndingsTest {
     }
 
     @Test
+    fun theKingCanStepInFrontOfThePawnOrStayThere() {
+        fun explain(fen: String, uci: String): String? {
+            val before = Position.fromFen(fen)
+            val move = before.legalMoves().single { it.uci == uci }
+            return Renderer.pawnEnding(MoveEffect(before, move), coach = Side.BLACK)
+        }
+
+        val stepsIn = "brings the king out in front of the pawn"
+        val stays = "keeps the king in front of the pawn"
+        assertEquals(stepsIn, explain("8/8/8/3k4/4pK2/8/8/8 w - - 0 1", "f4e3"))
+        assertEquals(stepsIn, explain("8/8/8/4Pk2/3K4/8/8/8 b - - 0 1", "f5e6"))
+        // On g2 the king is ahead in rank but two files away.
+        assertEquals(stepsIn, explain("8/8/8/3k4/4p3/8/6K1/8 w - - 0 1", "g2f2"))
+        assertEquals(stays, explain("8/8/8/3k4/4p3/4K3/8/8 w - - 0 1", "e3e2"))
+        assertNull(explain("8/8/8/3k4/4pK2/8/8/8 w - - 0 1", "f4g3"))
+    }
+
+    @Test
     fun aPawnEndingSaysWhatBecameOfTheResult() = runBlocking {
         val slow = judge(
             "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1",
