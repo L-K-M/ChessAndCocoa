@@ -93,9 +93,9 @@ internal fun Renderer.pawnEnding(effect: MoveEffect, coach: Side): String? = wit
     val pawn = after.squaresOf(pawnSide, PieceType.PAWN).single()
     val ahead = if (pawnSide == Side.WHITE) move.to.rank - pawn.rank else pawn.rank - move.to.rank
     val wasAhead = if (pawnSide == Side.WHITE) move.from.rank - pawn.rank else pawn.rank - move.from.rank
-    val isInFront = ahead > 0 && kotlin.math.abs(move.to.file - pawn.file) <= 1
-    if (!isInFront || wasAhead >= ahead && side == pawnSide) return null
-    return if (side == pawnSide) "brings the king out in front of the pawn" else "keeps the king in front of the pawn"
+    fun inFront(square: Square, lead: Int) = lead > 0 && kotlin.math.abs(square.file - pawn.file) <= 1
+    if (!inFront(move.to, ahead) || wasAhead >= ahead && side == pawnSide) return null
+    return if (inFront(move.from, wasAhead)) "keeps the king in front of the pawn" else "brings the king out in front of the pawn"
 }
 
 /** The kings stand on one rank or file with a single square between them. */
