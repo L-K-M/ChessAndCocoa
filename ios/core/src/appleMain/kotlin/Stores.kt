@@ -6,6 +6,7 @@ import ch.lkmc.chessandcocoa.coach.teach.ExperiencePreferences
 import ch.lkmc.chessandcocoa.coach.teach.Practice
 import ch.lkmc.chessandcocoa.coach.teach.PracticeCard
 import kotlinx.serialization.json.Json
+import kotlin.time.Clock
 
 interface Storage {
     fun savedGames(): List<String>
@@ -29,12 +30,19 @@ class GameStore(private val storage: Storage) {
         check(storage.writeGame(record.gameId, json.encodeToString(GameRecord.serializer(), record)))
     }
 
-    fun latestUnfinished(): GameRecord? = storage.savedGames().asSequence().mapNotNull { id ->
-        val text = storage.readGame(id) ?: return@mapNotNull null
-        runCatching {
-            json.decodeFromString(GameRecord.serializer(), text).takeIf { it.gameId == id && it.outcome == null }
-        }.getOrNull()
-    }.firstOrNull()
+    /**
+     * The game played last, if it is still in progress. An older one was left for a newer game and stays left.
+     * A finished game from the future is not newer: the clock has been set back since.
+     */
+    fun latestUnfinished(): GameRecord? {
+        val now = Clock.System.now().toEpochMilliseconds()
+        return storage.savedGames().asSequence().mapNotNull { id ->
+            val text = storage.readGame(id) ?: return@mapNotNull null
+            runCatching {
+                json.decodeFromString(GameRecord.serializer(), text).takeIf { it.gameId == id }
+            }.getOrNull()
+        }.firstOrNull { it.outcome == null || it.updatedAtMillis <= now }?.takeIf { it.outcome == null }
+    }
 }
 
 class PracticeStore(private val storage: Storage) {

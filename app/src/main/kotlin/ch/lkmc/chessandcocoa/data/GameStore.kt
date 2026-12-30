@@ -44,14 +44,21 @@ class GameStore(private val directory: File) {
         }.getOrNull()
     }
 
-    /** The most recently updated game that is still in progress. */
+    /**
+     * The game played last, if it is still in progress. An older one was left for a newer game and stays left.
+     * A finished game from the future is not newer: the clock has been set back since.
+     */
     @Synchronized
-    fun latestUnfinished(): GameRecord? = directory.listFiles { file -> file.name.endsWith(SUFFIX) }
-        .orEmpty()
-        .sortedByDescending { it.lastModified() }
-        .asSequence()
-        .mapNotNull { load(it.name.removeSuffix(SUFFIX)) }
-        .firstOrNull { it.outcome == null }
+    fun latestUnfinished(): GameRecord? {
+        val now = System.currentTimeMillis()
+        return directory.listFiles { file -> file.name.endsWith(SUFFIX) }
+            .orEmpty()
+            .sortedByDescending { it.lastModified() }
+            .asSequence()
+            .mapNotNull { load(it.name.removeSuffix(SUFFIX)) }
+            .firstOrNull { it.outcome == null || it.updatedAtMillis <= now }
+            ?.takeIf { it.outcome == null }
+    }
 
     @Synchronized
     fun delete(gameId: String) {

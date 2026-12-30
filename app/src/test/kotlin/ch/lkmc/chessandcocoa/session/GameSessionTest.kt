@@ -439,6 +439,27 @@ class GameSessionTest {
         assertEquals(null, state.resumable)
     }
 
+    @Test
+    fun aGameLeftForANewOneIsNotOfferedOnceThatHasEnded() = runBlocking {
+        val first = session()
+        first.newGame(SideChoice.WHITE, Difficulty.STEADY)
+        val left = awaitPhase(first, Phase.HUMAN_TURN).record!!.gameId
+        first.flushSaves()
+        // Files are put in order by their time, and the two games are only moments apart here.
+        assertTrue(directory.resolve("$left.json").setLastModified(1_000))
+
+        val second = session()
+        second.newGame(SideChoice.WHITE, Difficulty.KEEN)
+        awaitPhase(second, Phase.HUMAN_TURN)
+        second.flushSaves()
+        assertEquals(Difficulty.KEEN, GameStore(directory).latestUnfinished()?.difficulty)
+
+        second.resign()
+        awaitPhase(second, Phase.GAME_OVER)
+        second.flushSaves()
+        assertNull(GameStore(directory).latestUnfinished())
+    }
+
     /** A point with no line to replay is still shown on its own position, never on a later one. */
     @Test
     fun aPointWithoutALineIsShownOnThePositionItExplains() = runBlocking {

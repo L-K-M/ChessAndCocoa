@@ -108,6 +108,26 @@ class PracticeSessionTest {
     }
 
     @Test
+    fun aLeftGameKeepsItsMistakesOnlyOnce() = runBlocking {
+        val before = game()
+        before.mistake()
+        before.flushSaves()
+        assertTrue(games.resolve("${before.state.value.record!!.gameId}.json").setLastModified(1_000))
+        val later = game()
+        later.newGame(SideChoice.WHITE, Difficulty.GENTLE)
+        later.await(Phase.HUMAN_TURN)
+        later.resign()
+        later.flushSaves()
+        book.remove(book.cards.value.single())
+        book.flush()
+
+        val last = game()
+        last.newGame(SideChoice.WHITE, Difficulty.GENTLE)
+        last.flushSaves()
+        assertEquals(emptyList(), book.cards.value, "a position that was removed stays away")
+    }
+
+    @Test
     fun turningPracticeOffWhileReadingAReplacedGameKeepsItOff() = runBlocking {
         val before = game()
         before.mistake()
