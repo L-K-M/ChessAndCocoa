@@ -16,6 +16,7 @@ import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
@@ -49,6 +50,18 @@ class GameStoreTest {
             done.set(true)
             reader.join()
         }
+    }
+
+    /** The clock was set forward, a game was played to its end, and the clock was set back. */
+    @Test
+    fun aFinishedGameFromTheFutureDoesNotHideTheOneInProgress() {
+        val store = GameStore(directory)
+        val future = System.currentTimeMillis() + 3_600_000
+        store.save(record(1).copy(gameId = "finished", resignedBy = Side.WHITE, updatedAtMillis = future))
+        assertTrue(directory.resolve("finished.json").setLastModified(future))
+        store.save(record(2))
+
+        assertEquals(GAME_ID, store.latestUnfinished()?.gameId)
     }
 
     private fun record(revision: Int) = GameRecord(

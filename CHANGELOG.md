@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Do not offer a game that you left for a new one once the new game is
+  over. Starting the next game also no longer brings back practice
+  positions from it that you had solved or removed.
+
 ## 0.3.0 - 2026-12-27
 
 - Explain why a move was weaker: what it lost, allowed or missed, what let
